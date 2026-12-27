@@ -1,7 +1,7 @@
 name: d_repo_lab
 description: "D. Repo Lab: trova progetti GitHub da trasformare in app."
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   sdk: ">=3.5.0 <4.0.0"
@@ -10,6 +10,7 @@ dependencies:
   flutter:
     sdk: flutter
   http: ^1.6.0
+  path_provider: ^2.1.6
   shared_preferences: ^2.5.6
   url_launcher: ^6.3.3
 

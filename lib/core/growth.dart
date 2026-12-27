@@ -1,7 +1,7 @@
 /// Storico stelle: per ogni progetto, giorno (dall'epoca) -> stelle.
 class StarHistory {
   static const keepDays = 60;
-  static const maxRepos = 600;
+  static const maxRepos = 20000;
   static const minDays = 3;
 
   final Map<String, Map<int, int>> _data;

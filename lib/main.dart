@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'services/github.dart';
@@ -8,7 +10,9 @@ import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(RepoLabApp(scout: Scout(await Store.open(), Github())));
+  final scout = Scout(await Store.open(), Github());
+  unawaited(scout.start());
+  runApp(RepoLabApp(scout: scout));
 }
 
 class RepoLabApp extends StatelessWidget {

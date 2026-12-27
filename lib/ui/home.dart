@@ -47,12 +47,14 @@ class _HomePageState extends State<HomePage> {
         ),
       );
 
-  Widget _chip(String label, bool on, VoidCallback f) => ChoiceChip(
+  /// Acceso mostra una X: un altro tocco lo spegne.
+  Widget _chip(String label, bool on, VoidCallback f) => FilterChip(
         label: Text(label),
         labelStyle: TextStyle(
             fontFamily: 'Sora',
             fontSize: 13,
             color: on ? Colors.white : Marchio.inchiostro),
+        avatar: on ? const Icon(Icons.close, size: 16, color: Colors.white) : null,
         selected: on,
         onSelected: (_) => f(),
       );
@@ -74,9 +76,8 @@ class _HomePageState extends State<HomePage> {
                       style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 8),
                   Wrap(spacing: 8, children: [
-                    _chip('Tutti', s.license == null, () => s.setLicense(null)),
                     for (final k in LicenseKind.values)
-                      _chip(k.label, s.license == k, () => s.setLicense(k)),
+                      _chip(k.label, s.license == k, () => s.toggleLicense(k)),
                   ]),
                   const SizedBox(height: 8),
                   SwitchListTile(
@@ -116,12 +117,27 @@ class _HomePageState extends State<HomePage> {
             style: TextStyle(fontSize: 12, color: Marchio.tenue)),
       );
 
-  Widget _searchTab() {
-    final list = s.results;
-    final filtered = s.license != null || s.hideMobile;
-    return ListView(
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      children: [
+  Widget _note(String t, {Color color = Marchio.tenue, double? progress, bool bar = false}) =>
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(t, style: TextStyle(fontSize: 12.5, height: 1.4, color: color)),
+            if (bar) ...[
+              const SizedBox(height: 6),
+              LinearProgressIndicator(value: progress),
+            ],
+          ],
+        ),
+      );
+
+  void _reset() {
+    _text.clear();
+    s.clearAll();
+  }
+
+  List<Widget> _header(int count) => [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
           child: TextField(
@@ -131,6 +147,18 @@ class _HomePageState extends State<HomePage> {
             decoration: InputDecoration(
               hintText: 'Es. meal planner',
               prefixIcon: const Icon(Icons.search),
+              suffixIcon: ListenableBuilder(
+                listenable: _text,
+                builder: (_, __) => _text.text.isEmpty
+                    ? const SizedBox.shrink()
+                    : IconButton(
+                        tooltip: 'Cancella la ricerca',
+                        icon: const Icon(Icons.close),
+                        onPressed: () {
+                          _text.clear();
+                          s.clearText();
+                        }),
+              ),
               filled: true,
               fillColor: Colors.white,
               contentPadding: const EdgeInsets.symmetric(vertical: 12),
@@ -144,80 +172,92 @@ class _HomePageState extends State<HomePage> {
         ),
         _chips([
           for (final c in categories)
-            _chip(c.label, s.category?.id == c.id, () {
+            _chip(c.label, s.selected.contains(c), () {
               _text.clear();
-              s.searchCategory(c);
+              s.toggleCategory(c);
             }),
         ]),
         _chips([
           for (final f in Fame.values)
-            _chip(f.label, s.fame == f, () => s.setFame(f)),
+            _chip(f.label, s.fame == f, () => s.toggleFame(f)),
         ]),
-        const SizedBox(height: 8),
-        if (s.error != null && s.hasResults)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-            child: Text(s.error!, style: const TextStyle(color: Marchio.rosso)),
-          ),
-        if (s.readingReadmes)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Leggo i README: ${s.readmeDone} di ${s.readmeTotal}. '
-                    'Poi aggiorno la classifica.',
-                    style: const TextStyle(fontSize: 12.5, color: Marchio.tenue)),
-                const SizedBox(height: 6),
-                LinearProgressIndicator(value: s.readmeDone / s.readmeTotal),
-              ],
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+          child: Row(children: [
+            Expanded(
+              child: Text(
+                  count == 1 ? '1 progetto' : '${thousands(count)} progetti',
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
             ),
-          ),
-        if (s.hasResults && !s.searching)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
-            child: Row(children: [
-              Expanded(
-                child: Text(
-                    '${list.length == 1 ? '1 progetto' : '${list.length} progetti'}'
-                    '${s.category != null ? ' · ${s.category!.label}' : ''}',
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
-              ),
-              TextButton.icon(
-                onPressed: _filters,
-                icon: Icon(filtered ? Icons.filter_alt : Icons.filter_alt_outlined),
-                label: Text(filtered ? 'Filtri attivi' : 'Filtri'),
-              ),
-            ]),
-          ),
-        for (final x in list) _card(x),
-        if (s.searching)
-          const Padding(
-            padding: EdgeInsets.all(40),
-            child: Center(child: CircularProgressIndicator()),
-          )
-        else if (!s.hasResults && s.error != null)
-          _message(Icons.cloud_off, 'Ricerca non riuscita', s.error!,
-              action: FilledButton(
-                  onPressed: s.repeat, child: const Text('Riprova')))
-        else if (!s.hasResults && s.category == null && s.text.isEmpty)
-          _message(Icons.travel_explore, 'Scegli una categoria',
-              'Cerco i progetti su GitHub, leggo i README e li ordino in base a quanto si prestano a diventare un\'app Android.')
-        else if (list.isEmpty)
-          _message(
-              Icons.search_off,
-              'Nessun progetto',
-              filtered
-                  ? 'I filtri nascondono tutti i risultati.'
-                  : 'Prova con altre parole o con un altro livello di notorietà.')
-        else if (s.canLoadMore && !s.readingReadmes)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-            child: OutlinedButton(
-                onPressed: s.loadMore, child: const Text('Cercane altri')),
-          ),
-        _signature,
-      ],
+            if (s.hasSelection)
+              TextButton(onPressed: _reset, child: const Text('Azzera')),
+            IconButton(
+              tooltip: 'Altri filtri',
+              onPressed: _filters,
+              color: Marchio.blu,
+              icon: Icon(s.license != null || s.hideMobile
+                  ? Icons.filter_alt
+                  : Icons.filter_alt_outlined),
+            ),
+          ]),
+        ),
+        if (s.loadingCatalog)
+          _note(
+              s.hasCatalog
+                  ? 'Aggiorno il catalogo.'
+                  : 'Scarico il catalogo dei progetti. Serve solo la prima volta e una volta al giorno.',
+              bar: true),
+        if (s.catalogError != null && s.hasCatalog)
+          _note('Catalogo non aggiornato. ${s.catalogError}'),
+        if (s.waitSeconds > 0)
+          _note(
+              'GitHub chiede una pausa: riprovo da solo tra ${s.waitSeconds} secondi. '
+              'Intanto vedi i risultati del catalogo.',
+              bar: true)
+        else if (s.searching)
+          _note('Cerco anche su tutto GitHub.', bar: true),
+        if (s.readingReadmes)
+          _note(
+              'Leggo i README: ${s.readmeDone} di ${s.readmeTotal}. '
+              'Poi aggiorno la classifica.',
+              bar: true,
+              progress: s.readmeDone / s.readmeTotal),
+        if (s.error != null && count > 0) _note(s.error!, color: Marchio.rosso),
+      ];
+
+  Widget? _empty() {
+    if (!s.hasCatalog && s.catalogError != null && s.text.isEmpty) {
+      return _message(Icons.cloud_off, 'Catalogo non scaricato', s.catalogError!,
+          action:
+              FilledButton(onPressed: s.refresh, child: const Text('Riprova')));
+    }
+    if (s.searching || (s.loadingCatalog && !s.hasCatalog)) return null;
+    if (s.error != null) {
+      return _message(Icons.cloud_off, 'Ricerca non riuscita', s.error!,
+          action:
+              FilledButton(onPressed: s.repeat, child: const Text('Riprova')));
+    }
+    return _message(Icons.search_off, 'Nessun progetto',
+        'Togli qualche filtro o prova con altre parole.',
+        action: OutlinedButton(onPressed: _reset, child: const Text('Azzera')));
+  }
+
+  Widget _searchTab() {
+    final list = s.results;
+    final head = _header(list.length);
+    final empty = list.isEmpty ? _empty() : null;
+    final tail = [if (empty != null) empty, _signature];
+    return RefreshIndicator(
+      onRefresh: s.refresh,
+      child: ListView.builder(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        itemCount: head.length + list.length + tail.length,
+        itemBuilder: (_, i) {
+          if (i < head.length) return head[i];
+          final j = i - head.length;
+          return j < list.length ? _card(list[j]) : tail[j - list.length];
+        },
+      ),
     );
   }
 

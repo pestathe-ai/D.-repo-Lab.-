@@ -1,17 +1,42 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../core/growth.dart';
 import '../core/readme.dart';
 import '../core/repo.dart';
 
 /// Tutto resta sul telefono.
 class Store {
   final SharedPreferences _p;
-  Store(this._p);
+  final Directory _dir;
+  Store(this._p, this._dir);
 
-  static Future<Store> open() async => Store(await SharedPreferences.getInstance());
+  static Future<Store> open() async {
+    final p = await SharedPreferences.getInstance();
+    for (final k in ['ultimi', 'storico', 'categoria']) {
+      await p.remove(k); // dati della v0.1, ora nel catalogo
+    }
+    return Store(p, await getApplicationSupportDirectory());
+  }
+
+  File get _catalog => File('${_dir.path}/catalogo.json');
+
+  Future<String?> readCatalog() async {
+    try {
+      return await _catalog.readAsString();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Scrive a parte e poi rinomina: un'interruzione non rovina la copia buona.
+  Future<void> writeCatalog(String text) async {
+    final tmp = File('${_catalog.path}.tmp');
+    await tmp.writeAsString(text, flush: true);
+    await tmp.rename(_catalog.path);
+  }
 
   T _read<T>(String key, T empty, T Function(dynamic) parse) {
     final s = _p.getString(key);
@@ -23,25 +48,10 @@ class Store {
     }
   }
 
-  List<Repo> _repos(String key) => _read(key, <Repo>[],
+  List<Repo> get favorites => _read('preferiti', <Repo>[],
       (j) => [for (final r in j as List) Repo.fromJson(r as Map<String, dynamic>)]);
-
-  Future<void> _saveRepos(String key, Iterable<Repo> l) =>
-      _p.setString(key, jsonEncode([for (final r in l) r.toJson()]));
-
-  List<Repo> get favorites => _repos('preferiti');
-  Future<void> saveFavorites(Iterable<Repo> l) => _saveRepos('preferiti', l);
-
-  List<Repo> get lastResults => _repos('ultimi');
-  Future<void> saveLastResults(Iterable<Repo> l) => _saveRepos('ultimi', l);
-
-  String get lastCategory => _p.getString('categoria') ?? '';
-  Future<void> saveLastCategory(String id) => _p.setString('categoria', id);
-
-  StarHistory get history => _read(
-      'storico', StarHistory(), (j) => StarHistory.fromJson(j as Map<String, dynamic>));
-  Future<void> saveHistory(StarHistory h) =>
-      _p.setString('storico', jsonEncode(h.toJson()));
+  Future<void> saveFavorites(Iterable<Repo> l) =>
+      _p.setString('preferiti', jsonEncode([for (final r in l) r.toJson()]));
 
   Map<String, ReadmeSignals> get signals => _read(
       'readme',

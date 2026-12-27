@@ -1,0 +1,106 @@
+// Prepara il catalogo giornaliero. Uso: dart run tool/build_catalog.dart <cartella>
+// La cartella contiene già i file del giorno prima, se esistono.
+// ignore_for_file: avoid_print
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:d_repo_lab/core/catalog.dart';
+import 'package:d_repo_lab/core/growth.dart';
+import 'package:d_repo_lab/core/readme.dart';
+import 'package:d_repo_lab/core/repo.dart';
+import 'package:d_repo_lab/core/score.dart';
+import 'package:d_repo_lab/core/search_plan.dart';
+import 'package:d_repo_lab/services/github.dart';
+
+const _ranges = ['100..500', '501..1999', '2000..14999', '>=15000'];
+const _perQuery = 50;
+
+Future<void> main(List<String> args) async {
+  final dir = args.first;
+  final now = DateTime.now().toUtc();
+  final gh = Github(null, Platform.environment['GITHUB_TOKEN']);
+  final outFile = File('$dir/catalogo.json');
+  final histFile = File('$dir/storico.json');
+
+  final old = <String, CatalogEntry>{};
+  if (outFile.existsSync()) {
+    for (final e in Catalog.parse(outFile.readAsStringSync()).entries) {
+      old[e.repo.fullName] = e;
+    }
+  }
+  final history = histFile.existsSync()
+      ? StarHistory.fromJson(
+          jsonDecode(histFile.readAsStringSync()) as Map<String, dynamic>)
+      : StarHistory();
+
+  final found = <String, Repo>{};
+  var failed = 0;
+  final topics = {for (final c in categories) ...c.topics};
+  for (final t in topics) {
+    for (final r in _ranges) {
+      final q = 'topic:$t ${queryTail(r, now)}';
+      for (var i = 0;; i++) {
+        try {
+          for (final x in await gh.search(q, perPage: _perQuery)) {
+            found[x.fullName] = x;
+          }
+          break;
+        } on RateLimited catch (e) {
+          if (i == 4) {
+            failed++;
+            break;
+          }
+          await Future<void>.delayed(e.wait);
+        } on GithubException catch (e) {
+          if (i == 2) {
+            failed++;
+            print('$q: $e');
+            break;
+          }
+          await Future<void>.delayed(const Duration(seconds: 5));
+        }
+      }
+      // Con il token il limite è di 30 ricerche al minuto.
+      await Future<void>.delayed(const Duration(milliseconds: 2000));
+    }
+  }
+  final queries = topics.length * _ranges.length;
+  print('ricerche: $queries, fallite: $failed, progetti: ${found.length}');
+  // Meglio il catalogo di ieri che uno pieno di buchi.
+  if (failed > queries ~/ 10 || found.length < 500) {
+    stderr.writeln('Troppe ricerche fallite: non pubblico.');
+    exit(1);
+  }
+  found.removeWhere((_, r) => scoreRepo(r, now: now).notSoftware);
+
+  // README: si rileggono solo i progetti nuovi o aggiornati.
+  final signals = <String, ReadmeSignals>{};
+  final todo = <String>[];
+  for (final r in found.values) {
+    final o = old[r.fullName];
+    if (o?.signals != null) signals[r.fullName] = o!.signals!;
+    if (o?.signals == null || o!.repo.pushedAt != r.pushedAt) todo.add(r.fullName);
+  }
+  var next = 0;
+  Future<void> worker() async {
+    while (next < todo.length) {
+      final n = todo[next++];
+      final s = await gh.readme(n);
+      if (s != null) signals[n] = s;
+    }
+  }
+
+  await Future.wait([for (var i = 0; i < 8; i++) worker()]);
+
+  for (final r in found.values) {
+    history.record(r.fullName, r.stars, now);
+  }
+  outFile.writeAsStringSync(Catalog(now, [
+    for (final r in found.values)
+      CatalogEntry(r, signals[r.fullName], history.weekly(r.fullName)),
+  ]).encode());
+  histFile.writeAsStringSync(jsonEncode(history.toJson()));
+  print('catalogo: ${found.length} progetti, README letti ora: ${todo.length}, '
+      'con README: ${signals.length}, ${outFile.lengthSync() ~/ 1024} KB');
+  exit(0);
+}

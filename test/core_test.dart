@@ -1,3 +1,4 @@
+import 'package:d_repo_lab/core/catalog.dart';
 import 'package:d_repo_lab/core/growth.dart';
 import 'package:d_repo_lab/core/license.dart';
 import 'package:d_repo_lab/core/prompt.dart';
@@ -93,10 +94,28 @@ void main() {
   });
 
   test('ricerca: niente operatori nel testo libero', () {
-    final q = buildQueries(text: 'meal "planner" stars:>9', fame: Fame.gemme, now: now);
-    expect(q.single, startsWith('meal planner stars 9 stars:100..2000 pushed:>2025-12-27'));
-    expect(buildQueries(category: categories.first, fame: Fame.tutti, now: now),
-        hasLength(3));
+    expect(textQuery('meal "planner" stars:>9', fame: Fame.gemme, now: now),
+        startsWith('meal planner stars 9 stars:100..2000 pushed:>2025-12-27'));
+    expect(textQuery(' "" ', now: now), isNull);
+    expect(textQuery('todo', now: now), contains('stars:>=100 '));
+  });
+
+  test('fasce di notorietà senza buchi', () {
+    for (final n in [100, 1999, 2000, 14999, 15000, 90000]) {
+      expect(Fame.values.where((f) => f.has(n)), hasLength(1), reason: '$n');
+    }
+  });
+
+  test('catalogo: scrittura e rilettura', () {
+    final c = Catalog(now, [
+      CatalogEntry(repo(topics: ['pdf']), ReadmeSignals.read('pwa'), 12.5),
+      CatalogEntry(repo(name: 'b/c'), null, null),
+    ]);
+    final r = Catalog.parse(c.encode());
+    expect(r.updated, now);
+    expect(r.entries.first.signals!.browser, isTrue);
+    expect(r.entries.first.growth, 12.5);
+    expect(r.entries.last.signals, isNull);
   });
 
   test('testo per Claude secondo la licenza', () {

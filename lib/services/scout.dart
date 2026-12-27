@@ -1,6 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' hide Category;
 
-import '../core/growth.dart';
+import '../core/catalog.dart';
 import '../core/license.dart';
 import '../core/readme.dart';
 import '../core/repo.dart';
@@ -17,43 +19,113 @@ class Scout extends ChangeNotifier {
   final DateTime Function() clock;
 
   Scout(this.store, this.github, {this.clock = DateTime.now})
-      : _history = store.history,
-        _signals = store.signals,
-        _results = store.lastResults {
+      : _signals = store.signals {
     for (final r in store.favorites) {
       _favorites[r.fullName] = r;
     }
-    final id = store.lastCategory;
-    category = categories.where((c) => c.id == id).firstOrNull;
   }
 
-  /// README letti per ricerca: i migliori secondo la stima iniziale.
   static const readmesPerSearch = 40;
+  static const catalogMaxAge = Duration(hours: 24);
 
-  final StarHistory _history;
-  final Map<String, ReadmeSignals> _signals;
+  // Dati
+  Map<String, CatalogEntry> _catalog = {};
+  final Map<String, ReadmeSignals> _signals; // letti dal telefono
   final Map<String, Repo> _favorites = {};
-  List<Repo> _results;
+  final Map<String, List<Repo>> _searches = {}; // ricerche già fatte
+  final Map<String, Score> _scores = {};
+  List<Repo> _live = [];
+  List<Ranked>? _cached;
 
-  Category? category;
+  // Scelte
+  final Set<Category> selected = {};
   String text = '';
-  Fame fame = Fame.gemme;
+  Fame? fame;
   LicenseKind? license;
   bool hideMobile = false;
 
+  // Stato
+  DateTime? catalogDate;
+  bool loadingCatalog = false;
+  String? catalogError;
   bool searching = false;
-  bool canLoadMore = false;
-  int readmeDone = 0, readmeTotal = 0;
+  int waitSeconds = 0;
   String? error;
-  int _page = 1;
+  int readmeDone = 0, readmeTotal = 0;
   int _run = 0;
+  bool _disposed = false;
 
+  bool get hasCatalog => _catalog.isNotEmpty;
   bool get readingReadmes => readmeTotal > 0 && readmeDone < readmeTotal;
-  bool get hasResults => _results.isNotEmpty;
+  bool get hasSelection =>
+      selected.isNotEmpty ||
+      text.isNotEmpty ||
+      fame != null ||
+      license != null ||
+      hideMobile;
 
-  Score score(Repo r) => scoreRepo(r,
-      readme: _signals[r.fullName],
-      weeklyGrowth: _history.weekly(r.fullName),
+  @override
+  void dispose() {
+    _disposed = true;
+    _run++;
+    super.dispose();
+  }
+
+  void _changed() {
+    if (_disposed) return;
+    _cached = null;
+    notifyListeners();
+  }
+
+  // --- Catalogo -----------------------------------------------------------
+
+  /// Mostra subito la copia sul telefono, poi la aggiorna se è vecchia.
+  Future<void> start() async {
+    final local = await store.readCatalog();
+    if (local != null) {
+      try {
+        _use(await compute(Catalog.parse, local));
+      } catch (_) {} // copia rovinata: si riscarica
+    }
+    final d = catalogDate;
+    if (d == null || clock().difference(d) > catalogMaxAge) await refresh();
+  }
+
+  Future<void> refresh() async {
+    if (loadingCatalog) return;
+    loadingCatalog = true;
+    catalogError = null;
+    _changed();
+    try {
+      final t = await github.catalog();
+      final c = await compute(Catalog.parse, t);
+      _use(c);
+      await store.writeCatalog(t);
+    } on GithubException catch (e) {
+      catalogError = e.message;
+    } catch (_) {
+      catalogError = 'Il catalogo scaricato non è leggibile. Riprova più tardi.';
+    }
+    loadingCatalog = false;
+    _changed();
+  }
+
+  void _use(Catalog c) {
+    _catalog = {for (final e in c.entries) e.repo.fullName: e};
+    catalogDate = c.updated;
+    for (final n in _favorites.keys.toList()) {
+      final e = _catalog[n];
+      if (e != null) _favorites[n] = e.repo;
+    }
+    _scores.clear();
+    _changed();
+  }
+
+  // --- Classifica ---------------------------------------------------------
+
+  Score score(Repo r) => _scores[r.fullName] ??= scoreRepo(r,
+      readme: _catalog[r.fullName]?.signals ?? _signals[r.fullName],
+      weeklyGrowth: _catalog[r.fullName]?.growth,
       now: clock());
 
   List<Ranked> _rank(Iterable<Repo> l) =>
@@ -62,116 +134,155 @@ class Scout extends ChangeNotifier {
           return d != 0 ? d : b.repo.stars.compareTo(a.repo.stars);
         });
 
-  List<Ranked> get results => _rank(_results)
-      .where((x) => license == null || licenseKind(x.repo.license) == license)
-      .where((x) => !hideMobile || !x.score.hasMobileApp)
-      .toList();
+  static bool _matches(Repo r, List<String> words) {
+    final t = '${r.fullName} ${r.description} ${r.topics.join(' ')}'.toLowerCase();
+    return words.every(t.contains);
+  }
+
+  List<Ranked> get results => _cached ??= _compute();
+
+  List<Ranked> _compute() {
+    final Iterable<Repo> base;
+    if (text.isNotEmpty) {
+      final words = text.toLowerCase().split(RegExp(r'\s+'));
+      base = {
+        for (final e in _catalog.values)
+          if (_matches(e.repo, words)) e.repo.fullName: e.repo,
+        for (final r in _live) r.fullName: r,
+      }.values;
+    } else {
+      final topics = {for (final c in selected) ...c.topics};
+      base = _catalog.values
+          .map((e) => e.repo)
+          .where((r) => topics.isEmpty || r.topics.any(topics.contains));
+    }
+    return _rank(base
+            .where((r) => fame == null || fame!.has(r.stars))
+            .where((r) => license == null || licenseKind(r.license) == license))
+        .where((x) => !hideMobile || !x.score.hasMobileApp)
+        .toList();
+  }
+
+  // --- Scelte: ogni tocco accende o spegne ----------------------------------
+
+  void toggleCategory(Category c) {
+    if (!selected.remove(c)) selected.add(c);
+    if (text.isNotEmpty) _stopSearch();
+    _changed();
+  }
+
+  void toggleFame(Fame f) {
+    fame = fame == f ? null : f;
+    if (text.isNotEmpty) {
+      unawaited(_search());
+    } else {
+      _changed();
+    }
+  }
+
+  void toggleLicense(LicenseKind k) {
+    license = license == k ? null : k;
+    _changed();
+  }
+
+  void setHideMobile(bool v) {
+    hideMobile = v;
+    _changed();
+  }
+
+  void clearAll() {
+    selected.clear();
+    fame = null;
+    license = null;
+    hideMobile = false;
+    _stopSearch();
+    _changed();
+  }
+
+  // --- Preferiti ------------------------------------------------------------
 
   List<Ranked> get favorites => _rank(_favorites.values);
   bool isFavorite(Repo r) => _favorites.containsKey(r.fullName);
 
   Future<void> toggleFavorite(Repo r) async {
     if (_favorites.remove(r.fullName) == null) _favorites[r.fullName] = r;
-    notifyListeners();
+    _changed();
     await store.saveFavorites(_favorites.values);
   }
 
-  void setLicense(LicenseKind? k) {
-    license = k;
-    notifyListeners();
-  }
+  // --- Ricerca libera -------------------------------------------------------
 
-  void setHideMobile(bool v) {
-    hideMobile = v;
-    notifyListeners();
-  }
-
-  Future<void> searchCategory(Category c) {
-    category = c;
+  void _stopSearch() {
+    _run++;
     text = '';
-    store.saveLastCategory(c.id);
-    return _search();
+    _live = [];
+    searching = false;
+    waitSeconds = 0;
+    error = null;
+    readmeDone = readmeTotal = 0;
   }
 
-  Future<void> searchText(String t) {
-    if (t.trim().isEmpty) return Future.value();
-    category = null;
+  void clearText() {
+    _stopSearch();
+    _changed();
+  }
+
+  Future<void> searchText(String t) async {
+    if (t.trim().isEmpty) return clearText();
+    selected.clear();
     text = t.trim();
-    store.saveLastCategory('');
-    return _search();
-  }
-
-  Future<void> setFame(Fame f) {
-    fame = f;
-    if (category == null && text.isEmpty) {
-      notifyListeners();
-      return Future.value();
-    }
-    return _search();
+    await _search();
   }
 
   Future<void> repeat() => _search();
-  Future<void> loadMore() => _search(more: true);
 
-  Future<void> _search({bool more = false}) async {
-    final queries =
-        buildQueries(category: category, text: text, fame: fame, now: clock());
-    if (queries.isEmpty) return;
+  Future<void> _search() async {
+    final q = textQuery(text, fame: fame, now: clock());
     final run = ++_run; // una ricerca nuova annulla la precedente
-    final page = more ? _page + 1 : 1;
-    searching = true;
     error = null;
-    readmeDone = readmeTotal = 0;
-    if (!more) _results = [];
-    notifyListeners();
+    waitSeconds = readmeDone = readmeTotal = 0;
+    _live = _searches[q] ?? [];
+    searching = q != null && !_searches.containsKey(q);
+    _changed(); // i risultati del catalogo si vedono subito
+    if (!searching) return;
 
-    final found = {for (final r in _results) r.fullName: r};
-    var full = false;
-    GithubException? failure;
-    var answered = 0;
-    for (final q in queries) {
+    // Se GitHub chiede di aspettare, aspetta e riprova da sola.
+    for (var tries = 0;; tries++) {
       try {
-        final l = await github.search(q, page: page);
+        final l = await github.search(q!);
         if (run != _run) return;
-        answered++;
-        if (l.length == 40) full = true;
-        for (final r in l) {
-          found[r.fullName] = r;
+        _live = _searches[q] = l;
+        break;
+      } on RateLimited catch (e) {
+        if (run != _run) return;
+        if (tries == 3) {
+          searching = false;
+          error = 'GitHub è molto occupato. Intanto vedi i risultati del catalogo.';
+          _changed();
+          return;
+        }
+        for (waitSeconds = e.wait.inSeconds; waitSeconds > 0; waitSeconds--) {
+          _changed();
+          await Future<void>.delayed(const Duration(seconds: 1));
+          if (run != _run) return;
         }
       } on GithubException catch (e) {
         if (run != _run) return;
-        failure = e;
-        break;
+        searching = false;
+        error = e.message;
+        _changed();
+        return;
       }
-    }
-    if (answered == 0) {
-      searching = false;
-      error = failure?.message;
-      notifyListeners();
-      return;
-    }
-    _page = page;
-    canLoadMore = full;
-    _results = found.values.toList();
-    error = failure == null ? null : 'Risultati parziali. ${failure.message}';
-    final now = clock();
-    for (final r in _results) {
-      _history.record(r.fullName, r.stars, now);
-      if (_favorites.containsKey(r.fullName)) _favorites[r.fullName] = r;
     }
     searching = false;
 
-    final todo = _rank(_results)
-        .where((x) => !_signals.containsKey(x.repo.fullName))
-        .where((x) => !x.score.notSoftware)
+    final todo = _rank(_live)
+        .where((x) => x.score.partial && !x.score.notSoftware)
         .take(readmesPerSearch)
         .map((x) => x.repo.fullName)
         .toList();
     readmeTotal = todo.length;
-    notifyListeners();
-    await store.saveLastResults(_results);
-    await store.saveHistory(_history);
-    if (_favorites.isNotEmpty) await store.saveFavorites(_favorites.values);
+    _changed();
 
     // La classifica si aggiorna una volta sola alla fine: così le schede
     // non saltano mentre si legge.
@@ -190,9 +301,10 @@ class Scout extends ChangeNotifier {
 
     await Future.wait([for (var i = 0; i < 6; i++) worker()]);
     _signals.addAll(fresh);
+    fresh.keys.forEach(_scores.remove);
     if (run != _run) return;
     readmeTotal = readmeDone = 0;
-    notifyListeners();
+    _changed();
     await store.saveSignals(_signals);
   }
 }
