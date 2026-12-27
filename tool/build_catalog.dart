@@ -74,7 +74,7 @@ Future<void> main(List<String> args) async {
     stderr.writeln('Troppe ricerche fallite: non pubblico.');
     exit(1);
   }
-  found.removeWhere((_, r) => scoreRepo(r, now: now).notSoftware);
+  found.removeWhere((_, r) => isAdult(r) || scoreRepo(r, now: now).notSoftware);
 
   // README: si rileggono solo i progetti nuovi o aggiornati.
   final signals = <String, ReadmeSignals>{};

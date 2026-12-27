@@ -25,6 +25,9 @@ class Score {
   /// Raccolte di link, corsi, libri: non sono programmi.
   final bool notSoftware;
 
+  /// Strumenti per programmatori.
+  final bool devTool;
+
   /// Senza README fattibilità e spazio sono stime prudenti.
   final bool partial;
   final bool hasMobileApp;
@@ -36,6 +39,7 @@ class Score {
     required this.fattibilita,
     required this.spazio,
     required this.notSoftware,
+    required this.devTool,
     required this.partial,
     required this.hasMobileApp,
     required this.reasons,
@@ -43,29 +47,52 @@ class Score {
 
   int get total {
     final t = interesse + salute + fattibilita + spazio;
-    return notSoftware ? (t * 0.3).round() : t;
+    return notSoftware
+        ? (t * 0.3).round()
+        : devTool
+            ? (t * 0.6).round()
+            : t;
   }
 
   String get verdict => notSoftware
       ? 'Non è un programma'
-      : total >= 75
-          ? 'Ottimo candidato'
-          : total >= 60
-              ? 'Interessante'
-              : total >= 45
-                  ? 'Da valutare'
-                  : 'Poco adatto';
+      : devTool
+          ? 'Per programmatori'
+          : total >= 75
+              ? 'Ottimo candidato'
+              : total >= 60
+                  ? 'Interessante'
+                  : total >= 45
+                      ? 'Da valutare'
+                      : 'Poco adatto';
 }
 
 final _notSoftware = RegExp(
-    r'\bawesome\b|curated list|collection of (links|resources)|\broadmap\b|\btutorials?\b|\bcourse\b|\binterview\b|cheat ?sheet|\bdotfiles\b|\be?books?\b list|\bdatasets?\b',
+    r'\bawesome\b|curated|collection of|\broadmap\b|\btutorials?\b|\bcourses?\b|\bcurriculum\b|\blessons\b|\binterviews?\b|cheat ?sheets?|\bdotfiles\b|\be?books?\b list|\blivros\b|\bdatasets?\b|for beginners|\bguides?( to|$)|\bguidelines\b|how ?to ?live|self learning|the book|\bprompts\b|\bexamples?\b|example recipes|design patterns|\d+ .{0,20}projects\b|指南|教程|面试|学习笔记|中文版|资源',
+    caseSensitive: false);
+
+/// Contenuti per adulti: fuori dal catalogo e dai risultati.
+final _adult = RegExp(r'\bhentai\b|\bnsfw\b|\bporn\w*|\bjav\b|成人|色情',
+    caseSensitive: false);
+bool isAdult(Repo r) => _adult.hasMatch(
+    '${r.name.replaceAll(RegExp('[-_]'), ' ')} ${r.description} ${r.topics.join(' ')}');
+
+/// Strumenti per chi programma: utili, ma non sono idee per un'app.
+final _dev = RegExp(
+    r'\bframeworks?\b|\blibrar(y|ies)\b|\btoolkit for (building|develop)|\bcompiler\b|\bbundler\b|\bruntime\b|\blinter\b|\bformatter\b|\bparser\b|\bwrapper\b|\bsdk\b|\bapi (client|development|testing|gateway)|\brest api\b|\bopenapi\b|\bjson schema\b|\btypes\b|\btesting\b|\bheadless\b|\bcrawl\w*|\bscrap(er|ing)\b|\bboilerplate\b|\bstarter\b|\btemplates?\b|\bjekyll\b|\bhugo\b|\bstatic site\b|\bcomponents?\b|\bui kit\b|\bcss\b|\bstate management\b|\borm\b|\bdatabase\b|\bindexeddb\b|\bdevops\b|\bdevtools?\b|\bdevelopers?\b|\bdeveloper tools\b|\bci cd\b|\bkubernetes\b|\bdocker\b|\bserverless\b|\bproxy\b|\bvpn\b|\bvless\b|\bvmess\b|\bpackage manager\b|\bmonorepo\b|\bcoding\b|\bagents?\b|\bagentic\b|\bllms?\b|\binference\b|\bmachine learning\b|\bdeep learning\b|\bfine ?tun\w*|\bneural\b|\bmodels? definition|\bsource code\b|\bprogramming language\b|\bfrontend tooling\b|\bweb apps?( and| with|$)|\bbuilding (websites|web|fast)|\breverse engineer\w*|\bpentest\w*|\bmonitoring\b|\bobservability\b|\bengine\b|\bplotting\b|\bcharts?\b library|\bgui in\b|(for|using|your|in) (react|vue|javascript)\b|\bterminal\b|\b(text|code) editor\b|python package|\benv vars\b|\bvulnerabilit\w+|\bweb ?components?\b|\bprotocol\b|\bhacking\w*|\balgorithms?\b|\bdemo apps\b|\bvs ?code\b|\bshopify\b|\bjs language\b|开发',
+    caseSensitive: false);
+
+/// Parole tipiche di un'app per tutti.
+final _appLike = RegExp(
+    r'\bapps?\b|\beditor\b|\btrack(er|ing)\b|\bplayer\b|\bmanager\b|\bplanner\b|\bviewer\b|\breader\b|\bconverter\b|\bgames?\b|\borganiz\w+|\bnotes?\b|\bnotebook\b|\bcalculator\b|\bwhiteboard\b|\bcalendar\b|\btodo\b|\btasks?\b|\brecipes?\b|\bmeals?\b|\bbudget\b|\bexpenses?\b|\bhabits?\b|\bworkouts?\b|\bfitness\b|\bphotos?\b|\bgallery\b|\bmusic\b|\bpodcasts?\b|\bmaps?\b|\btravel\b|\bweather\b|\bflashcards?\b|\blearn\b|\bvocabulary\b|\bpdf\b|\bscanner\b|\bqr ?code\b|\bfile (transfer|sharing)|\btransfer files\b|\bbookmarks?\b|\bpasswords?\b|\btimer\b|\bjournal\b|\bdiary\b|\bchess\b|\bsudoku\b|\bpuzzles?\b|\btranslat(or|ion)\b|\bsubtitles?\b|\brecorder\b|\binvoices?\b|\binventory\b|\bfinance\b|单词|笔记|播放器|小游戏',
     caseSensitive: false);
 
 /// Aggiunte per altri programmi o dispositivi: da sole non sono un'app.
 final _addon = RegExp(
     r'\bmcp\b|\bplugins?\b|\bextension\b|\badd-?ons?\b|home ?assistant|\bhacs\b|\bfirmware\b|\besp(32|8266|home)\b|\bskills?\b|\bvs ?code\b|\bwordpress\b|\bobsidian\b|\bcli\b|command[- ]line',
     caseSensitive: false);
-final _mac = RegExp(r'\bmac ?os\b|\bfor mac\b|\bmenu bar\b', caseSensitive: false);
+final _mac =
+    RegExp(r'\bmac ?os\b|\bfor mac\b|\bmenu bar\b', caseSensitive: false);
 final _android = RegExp(r'\bandroid\b', caseSensitive: false);
 
 const _mobileTopics = {
@@ -95,7 +122,15 @@ Score scoreRepo(
   final text = '${r.name.replaceAll(RegExp('[-_]'), ' ')} ${r.description} '
       '${r.topics.join(' ').replaceAll('-', ' ')}';
   final notSoftware = _notSoftware.hasMatch(text);
-  if (notSoftware) contro('Sembra una raccolta, un corso o dati, non un programma');
+  if (notSoftware)
+    contro('Sembra una raccolta, un corso o dati, non un programma');
+
+  // Le etichette di libreria e i termini tecnici pesano più delle parole
+  // generiche come "app" o "editor".
+  final lib = topics.any(_libTopics.contains);
+  final devTool = !notSoftware && (lib || _dev.hasMatch(text));
+  if (devTool)
+    contro('Sembra uno strumento per programmatori, non un\'app per tutti');
 
   // Interesse: stelle (18) + crescita (12), in scala logaritmica.
   final log10 = r.stars <= 0 ? 0.0 : math.log(r.stars) / math.ln10;
@@ -135,7 +170,6 @@ Score scoreRepo(
 
   // Fattibilità su telefono.
   var f = 15;
-  final lib = topics.any(_libTopics.contains);
   if (_web.contains(r.language)) {
     f += 4;
     pro('Scritto in ${r.language}: parti riusabili in un\'app');
@@ -143,11 +177,15 @@ Score scoreRepo(
     f += 5;
     pro('Scritto in ${r.language}, linguaggio già usato per le app');
   }
-  if (lib) {
-    f -= 4;
-    contro('È una libreria per programmatori: va costruita un\'app intorno');
+  if (!notSoftware && !devTool) {
+    if (_appLike.hasMatch(text)) {
+      pro('Ha uno scopo chiaro, da app per tutti');
+    } else {
+      f -= 14;
+      contro('Dalla descrizione non è chiaro a cosa servirebbe come app');
+    }
   }
-  if (!lib && _addon.hasMatch(text)) {
+  if (!devTool && _addon.hasMatch(text)) {
     f -= 9;
     contro('Sembra un\'aggiunta per altri programmi o dispositivi');
   }
@@ -215,6 +253,7 @@ Score scoreRepo(
     fattibilita: f.clamp(0, Score.maxFattibilita).toInt(),
     spazio: s,
     notSoftware: notSoftware,
+    devTool: devTool,
     partial: readme == null,
     hasMobileApp: store || looksMobile,
     reasons: why,

@@ -65,6 +65,18 @@ void main() {
     expect(sc(repo(desc: 'Client and clipboard'), 'x').total, base.total);
   });
 
+  test('strumenti per programmatori e contenuti per adulti', () {
+    final app = sc(repo(), 'x').total;
+    for (final d in ['The React framework', 'CSV parser', 'Skills for coding agents']) {
+      final s = sc(repo(desc: d), 'x');
+      expect(s.devTool, isTrue, reason: d);
+      expect(s.total, lessThan(app - 15), reason: d);
+    }
+    expect(sc(repo(name: 'x/y', desc: 'Virtual whiteboard for sketching'), 'x').devTool, isFalse);
+    expect(isAdult(repo(desc: 'NSFW viewer')), isTrue);
+    expect(isAdult(repo()), isFalse);
+  });
+
   test('le raccolte non sono programmi', () {
     final s = sc(repo(name: 'x/awesome-pdf', desc: 'A list'), 'x');
     expect(s.notSoftware, isTrue);

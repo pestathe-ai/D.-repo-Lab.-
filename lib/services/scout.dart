@@ -111,7 +111,10 @@ class Scout extends ChangeNotifier {
   }
 
   void _use(Catalog c) {
-    _catalog = {for (final e in c.entries) e.repo.fullName: e};
+    _catalog = {
+      for (final e in c.entries)
+        if (!isAdult(e.repo)) e.repo.fullName: e
+    };
     catalogDate = c.updated;
     for (final n in _favorites.keys.toList()) {
       final e = _catalog[n];
@@ -248,7 +251,7 @@ class Scout extends ChangeNotifier {
     final run = ++_run; // una ricerca nuova annulla la precedente
     error = null;
     waitSeconds = readmeDone = readmeTotal = 0;
-    _live = _searches[q] ?? [];
+    _live = _searches[q ?? ''] ?? [];
     searching = q != null && !_searches.containsKey(q);
     _changed(); // i risultati del catalogo si vedono subito
     if (!searching) return;
@@ -258,7 +261,10 @@ class Scout extends ChangeNotifier {
       try {
         final l = await github.search(q!);
         if (run != _run) return;
-        _live = _searches[q] = l;
+        _live = _searches[q] = [
+          for (final r in l)
+            if (!isAdult(r)) r
+        ];
         break;
       } on RateLimited catch (e) {
         if (run != _run) return;
