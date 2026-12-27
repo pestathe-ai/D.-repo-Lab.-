@@ -1,0 +1,115 @@
+import 'package:d_repo_lab/core/growth.dart';
+import 'package:d_repo_lab/core/license.dart';
+import 'package:d_repo_lab/core/prompt.dart';
+import 'package:d_repo_lab/core/readme.dart';
+import 'package:d_repo_lab/core/repo.dart';
+import 'package:d_repo_lab/core/score.dart';
+import 'package:d_repo_lab/core/search_plan.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+final now = DateTime.utc(2026, 12, 27);
+
+Repo repo({
+  String name = 'a/planner',
+  String desc = 'Meal planner',
+  String? license = 'MIT',
+  String? lang = 'TypeScript',
+  List<String> topics = const [],
+  int pushedDaysAgo = 5,
+}) =>
+    Repo(
+      fullName: name,
+      description: desc,
+      stars: 1500,
+      openIssues: 10,
+      createdAt: DateTime.utc(2024),
+      pushedAt: now.subtract(Duration(days: pushedDaysAgo)),
+      language: lang,
+      topics: topics,
+      license: license,
+    );
+
+Score sc(Repo r, [String? readme]) => scoreRepo(r,
+    readme: readme == null ? null : ReadmeSignals.read(readme), now: now);
+
+void main() {
+  test('la mancanza di licenza non cambia il punteggio', () {
+    expect(sc(repo(license: null), 'x').total, sc(repo(), 'x').total);
+    expect(licenseKind(null), LicenseKind.ispirazione);
+  });
+
+  test('tipi di licenza', () {
+    expect(licenseKind('MIT'), LicenseKind.libera);
+    expect(licenseKind('AGPL-3.0'), LicenseKind.obblighi);
+    expect(licenseKind('GPL-3.0'), LicenseKind.obblighi);
+    expect(licenseKind('NOASSERTION'), LicenseKind.daLeggere);
+  });
+
+  test('server, scheda grafica e app esistente abbassano il punteggio', () {
+    final base = sc(repo(), 'Simple tool').total;
+    expect(sc(repo(), 'Run docker compose up with Postgres').total, lessThan(base));
+    expect(sc(repo(), 'Needs CUDA').total, lessThan(base));
+    final s = sc(repo(), 'https://play.google.com/store/apps/details?id=x');
+    expect(s.total, lessThan(base));
+    expect(s.hasMobileApp, isTrue);
+    expect(sc(repo(), 'Runs entirely in your browser, offline').total,
+        greaterThan(base));
+  });
+
+  test('aggiunte, Mac e Android già citato', () {
+    final base = sc(repo(), 'x');
+    expect(sc(repo(desc: 'Card for Home Assistant'), 'x').total, lessThan(base.total));
+    expect(sc(repo(desc: 'Native macOS tool'), 'x').total, lessThan(base.total));
+    expect(sc(repo(desc: 'Planner for Android'), 'x').hasMobileApp, isTrue);
+    expect(sc(repo(desc: 'Client and clipboard'), 'x').total, base.total);
+  });
+
+  test('le raccolte non sono programmi', () {
+    final s = sc(repo(name: 'x/awesome-pdf', desc: 'A list'), 'x');
+    expect(s.notSoftware, isTrue);
+    expect(s.total, lessThan(40));
+  });
+
+  test('i punti restano nei limiti', () {
+    for (final t in ['', 'cuda docker run openai_api_key electron', 'pwa offline rest api']) {
+      for (final d in [0, 900]) {
+        final s = sc(repo(pushedDaysAgo: d, topics: ['library']), t);
+        expect(s.interesse, inInclusiveRange(0, Score.maxInteresse));
+        expect(s.salute, inInclusiveRange(0, Score.maxSalute));
+        expect(s.fattibilita, inInclusiveRange(0, Score.maxFattibilita));
+        expect(s.spazio, inInclusiveRange(0, Score.maxSpazio));
+      }
+    }
+  });
+
+  test('crescita: solo dopo tre giorni di dati', () {
+    final h = StarHistory()..record('a/b', 100, now);
+    expect(h.weekly('a/b'), isNull);
+    h.record('a/b', 110, now.add(const Duration(days: 1)));
+    expect(h.weekly('a/b'), isNull);
+    h.record('a/b', 170, now.add(const Duration(days: 7)));
+    expect(h.weekly('a/b'), 70);
+    expect(StarHistory.fromJson(h.toJson()).weekly('a/b'), 70);
+  });
+
+  test('ricerca: niente operatori nel testo libero', () {
+    final q = buildQueries(text: 'meal "planner" stars:>9', fame: Fame.gemme, now: now);
+    expect(q.single, startsWith('meal planner stars 9 stars:100..2000 pushed:>2025-12-27'));
+    expect(buildQueries(category: categories.first, fame: Fame.tutti, now: now),
+        hasLength(3));
+  });
+
+  test('testo per Claude secondo la licenza', () {
+    final free = repo(), none = repo(license: null);
+    expect(claudePrompt(none, sc(none)), contains('solo come ispirazione'));
+    expect(claudePrompt(free, sc(free)), contains('permette di riusare'));
+  });
+
+  test('salvataggio e rilettura', () {
+    final r = Repo.fromJson(repo(license: null, topics: ['a']).toJson());
+    expect(r.license, isNull);
+    expect(r.topics, ['a']);
+    expect(ReadmeSignals.fromJson(ReadmeSignals.read('pwa cuda').toJson()).toJson(),
+        ['browser', 'gpu']);
+  });
+}
