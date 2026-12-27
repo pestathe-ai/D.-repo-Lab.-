@@ -36,35 +36,38 @@ Future<void> main(List<String> args) async {
   final found = <String, Repo>{};
   var failed = 0;
   final topics = {for (final c in categories) ...c.topics};
-  for (final t in topics) {
-    for (final r in _ranges) {
-      final q = 'topic:$t ${queryTail(r, now)}';
-      for (var i = 0;; i++) {
-        try {
-          for (final x in await gh.search(q, perPage: _perQuery)) {
-            found[x.fullName] = x;
-          }
-          break;
-        } on RateLimited catch (e) {
-          if (i == 4) {
-            failed++;
-            break;
-          }
-          await Future<void>.delayed(e.wait);
-        } on GithubException catch (e) {
-          if (i == 2) {
-            failed++;
-            print('$q: $e');
-            break;
-          }
-          await Future<void>.delayed(const Duration(seconds: 5));
+  final plan = [
+    for (final t in topics)
+      for (final r in _ranges)
+        (q: 'topic:$t ${queryTail(r, now)}', n: _perQuery),
+    for (final q in generalQueries(now)) (q: q, n: 100),
+  ];
+  for (final (:q, :n) in plan) {
+    for (var i = 0;; i++) {
+      try {
+        for (final x in await gh.search(q, perPage: n)) {
+          found[x.fullName] = x;
         }
+        break;
+      } on RateLimited catch (e) {
+        if (i == 4) {
+          failed++;
+          break;
+        }
+        await Future<void>.delayed(e.wait);
+      } on GithubException catch (e) {
+        if (i == 2) {
+          failed++;
+          print('$q: $e');
+          break;
+        }
+        await Future<void>.delayed(const Duration(seconds: 5));
       }
-      // Con il token il limite è di 30 ricerche al minuto.
-      await Future<void>.delayed(const Duration(milliseconds: 2000));
     }
+    // Con il token il limite è di 30 ricerche al minuto.
+    await Future<void>.delayed(const Duration(milliseconds: 2000));
   }
-  final queries = topics.length * _ranges.length;
+  final queries = plan.length;
   print('ricerche: $queries, fallite: $failed, progetti: ${found.length}');
   // Meglio il catalogo di ieri che uno pieno di buchi.
   if (failed > queries ~/ 10 || found.length < 500) {
@@ -79,7 +82,8 @@ Future<void> main(List<String> args) async {
   for (final r in found.values) {
     final o = old[r.fullName];
     if (o?.signals != null) signals[r.fullName] = o!.signals!;
-    if (o?.signals == null || o!.repo.pushedAt != r.pushedAt) todo.add(r.fullName);
+    if (o?.signals == null || o!.repo.pushedAt != r.pushedAt)
+      todo.add(r.fullName);
   }
   var next = 0;
   Future<void> worker() async {

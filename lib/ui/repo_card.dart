@@ -9,6 +9,9 @@ class RepoCard extends StatelessWidget {
   final Repo repo;
   final Score score;
   final bool favorite;
+
+  /// Posizione nella Top 100.
+  final int? rank;
   final VoidCallback onTap;
   final VoidCallback onFavorite;
 
@@ -17,6 +20,7 @@ class RepoCard extends StatelessWidget {
     required this.repo,
     required this.score,
     required this.favorite,
+    this.rank,
     required this.onTap,
     required this.onFavorite,
   });
@@ -64,7 +68,7 @@ class RepoCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(repo.name,
+                    Text(rank == null ? repo.name : '$rank. ${repo.name}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(

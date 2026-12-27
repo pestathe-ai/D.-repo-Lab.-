@@ -118,6 +118,7 @@ class Scout extends ChangeNotifier {
       if (e != null) _favorites[n] = e.repo;
     }
     _scores.clear();
+    _top = null;
     _changed();
   }
 
@@ -162,6 +163,12 @@ class Scout extends ChangeNotifier {
         .where((x) => !hideMobile || !x.score.hasMobileApp)
         .toList();
   }
+
+  List<Ranked>? _top;
+
+  /// I migliori cento del catalogo, senza categorie né filtri.
+  List<Ranked> get top =>
+      _top ??= _rank(_catalog.values.map((e) => e.repo)).take(100).toList();
 
   // --- Scelte: ogni tocco accende o spegne ----------------------------------
 

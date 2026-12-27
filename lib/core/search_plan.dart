@@ -39,6 +39,19 @@ String _day(DateTime d) => d.toIso8601String().substring(0, 10);
 String queryTail(String range, DateTime now) =>
     'stars:$range pushed:>${_day(now.subtract(const Duration(days: 365)))} archived:false';
 
+/// Ricerche senza categoria per la Top 100: progetti di qualunque argomento,
+/// per linguaggio (i più adatti a un'app) e nati negli ultimi mesi.
+List<String> generalQueries(DateTime now) {
+  final recent = _day(now.subtract(const Duration(days: 180)));
+  return [
+    for (final l in ['TypeScript', 'JavaScript', 'HTML', 'Vue', 'Svelte', 'Python', 'Go', 'Rust'])
+      for (final r in ['500..1999', '2000..14999', '>=15000'])
+        'language:$l ${queryTail(r, now)}',
+    for (final r in ['300..999', '1000..4999', '>=5000'])
+      'created:>$recent ${queryTail(r, now)}',
+  ];
+}
+
 /// Ricerca libera: solo parole, niente operatori scritti per sbaglio.
 String? textQuery(String text, {Fame? fame, required DateTime now}) {
   final clean = text

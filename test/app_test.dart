@@ -92,6 +92,8 @@ void main() {
       s.toggleCategory(categories[i % categories.length]);
     }
     expect(f.searches, 0);
+    s.toggleCategory(cat('casa'));
+    expect(s.top, hasLength(3)); // la Top 100 ignora le scelte
     s.clearAll();
     expect(s.hasSelection, isFalse);
   });
@@ -178,6 +180,9 @@ void main() {
       expect(t.takeException(), isNull);
       await t.pageBack();
       await t.pumpAndSettle();
+      await t.tap(find.text('Top 100'));
+      await t.pumpAndSettle();
+      expect(find.text('1. light'), findsOneWidget);
       await t.tap(find.text('Preferiti'));
       await t.pumpAndSettle();
       expect(find.text('light'), findsOneWidget);

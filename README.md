@@ -4,6 +4,7 @@ App Android che trova su GitHub i progetti più adatti a diventare un'app. Un'ap
 
 ## Novità v0.2
 - **Catalogo giornaliero**: le categorie filtrano all'istante, senza limiti di ricerca.
+- **Top 100**: i migliori progetti di qualunque argomento, senza categorie.
 - Categorie, notorietà e filtri si accendono e si spengono; le categorie si possono combinare.
 - Nella ricerca libera, se GitHub chiede una pausa l'app aspetta e riprova da sola.
 

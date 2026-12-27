@@ -26,7 +26,8 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
-  Widget _card(Ranked x) => RepoCard(
+  Widget _card(Ranked x, {int? rank}) => RepoCard(
+        rank: rank,
         key: ValueKey(x.repo.fullName),
         repo: x.repo,
         score: x.score,
@@ -250,6 +251,7 @@ class _HomePageState extends State<HomePage> {
     return RefreshIndicator(
       onRefresh: s.refresh,
       child: ListView.builder(
+        key: const PageStorageKey('cerca'),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         itemCount: head.length + list.length + tail.length,
         itemBuilder: (_, i) {
@@ -257,6 +259,30 @@ class _HomePageState extends State<HomePage> {
           final j = i - head.length;
           return j < list.length ? _card(list[j]) : tail[j - list.length];
         },
+      ),
+    );
+  }
+
+  Widget _topTab() {
+    final l = s.top;
+    final Widget? empty = l.isNotEmpty
+        ? null
+        : s.catalogError != null
+            ? _message(Icons.cloud_off, 'Catalogo non scaricato', s.catalogError!,
+                action: FilledButton(
+                    onPressed: s.refresh, child: const Text('Riprova')))
+            : _note('Scarico il catalogo dei progetti.', bar: true);
+    return RefreshIndicator(
+      onRefresh: s.refresh,
+      child: ListView.builder(
+        key: const PageStorageKey('top'),
+        itemCount: l.length + 2,
+        itemBuilder: (_, i) => i == 0
+            ? empty ??
+                _note('I migliori di tutte le categorie, aggiornati ogni giorno.')
+            : i <= l.length
+                ? _card(l[i - 1], rank: i)
+                : _signature,
       ),
     );
   }
@@ -279,13 +305,21 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: s,
         builder: (_, __) => Scaffold(
-          appBar: AppBar(title: Text(_tab == 0 ? 'D. Repo Lab' : 'Preferiti')),
-          body: _tab == 0 ? _searchTab() : _favoritesTab(),
+          appBar: AppBar(title: Text(const ['D. Repo Lab', 'Top 100', 'Preferiti'][_tab])),
+          body: switch (_tab) {
+            0 => _searchTab(),
+            1 => _topTab(),
+            _ => _favoritesTab(),
+          },
           bottomNavigationBar: NavigationBar(
             selectedIndex: _tab,
             onDestinationSelected: (i) => setState(() => _tab = i),
             destinations: const [
               NavigationDestination(icon: Icon(Icons.search), label: 'Cerca'),
+              NavigationDestination(
+                  icon: Icon(Icons.emoji_events_outlined),
+                  selectedIcon: Icon(Icons.emoji_events),
+                  label: 'Top 100'),
               NavigationDestination(
                   icon: Icon(Icons.favorite_border),
                   selectedIcon: Icon(Icons.favorite),
