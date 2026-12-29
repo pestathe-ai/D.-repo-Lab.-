@@ -51,7 +51,20 @@ def lang(t):
     return "altro" if len(OTHER.findall(t)) >= 3 else "en"
 
 
+CJK_RUN = re.compile(r"[\u3000-\u30ff\u4e00-\u9fff\uac00-\ud7af\uff00-\uffef]+")
+
+
+def one_language(t):
+    """Se il testo è bilingue tiene solo la parte inglese, che si traduce meglio."""
+    if lang(t) == "en":
+        return t
+    parts = [p.strip(" -–—/|:;,.()[]·") for p in CJK_RUN.split(t)]
+    best = max(parts, key=len)
+    return best if len(re.findall(r"\b[a-z]{2,}\b", best)) >= 6 else t
+
+
 def sentences(t):
+    t = one_language(t)
     t = EMOJI.sub(" ", t)
     t = re.sub(r"\s+", " ", t).strip()
     parts = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])|(?<=[。！？])", t)
@@ -63,7 +76,17 @@ def key(s):
 
 
 # "skill" e i nomi dei prodotti restano come sono.
+FIXES = [
+    (r"\bun['’]\s?skill\b", "una skill"), (r"\bagent[ei]? skills?\b|\bskills? (degli|dell['’]) ?agent[ei]\b", "skill per agenti"),
+    (r"\b([Aa]gent[ei]) di codifica\b", r"\1 di programmazione"),
+    (r"\bcoltello svizzero( dell['’]esercito)?\b", "coltellino svizzero"),
+    (r"\bskills\b", "skill"), (r"\brepositorio\b", "repository"),
+]
+
+
 def fix(src, it):
+    for a, b in FIXES:
+        it = re.sub(a, b, it, flags=re.I)
     if re.search(r"\bskills?\b", src, re.I):
         it = re.sub(r"\b(abilità|competenze|competenza|capacità)\b", "skill", it, flags=re.I)
     it = re.sub(r"\s+([,.;:!?])", r"\1", it)
@@ -112,23 +135,29 @@ def main():
     for i in range(0, len(pivot), 2000):
         part = pivot[i:i + 2000]
         for (k, s, e), it in zip(part, model(EN_IT).run([e for _, _, e in part])):
-            cache[k] = fix(e, it) if it else e
+            # Uscita quasi senza lettere: non riuscita, ci penserà il telefono.
+            good = len(re.findall(r"[^\W\d_]", it)) >= max(4, 0.3 * len(re.findall(r"[^\W\d_]", s)))
+            cache[k] = fix(e, it) if good else ""
         print(f"{i + len(part)}/{len(pivot)} {time.time() - start:.0f}s", flush=True)
 
     def it(t):
         return " ".join(cache[key(s)] for s in sentences(t)).strip()
 
+    missing = 0
     for r in cat["repos"]:
         x = texts.get(r["full_name"])
         if not x:
             continue
         out = {"s": it(x.get("s", "")), "l": it(x.get("l", "")),
                "k": [{"n": q["n"], "d": it(q["d"])} for q in x.get("k", [])], "c": x.get("c", 0)}
+        if x.get("s") and not out["s"]:
+            missing += 1
+            continue
         r["it"] = {k: v for k, v in out.items() if v}
     json.dump(cat, open(path("catalogo.json"), "w"), ensure_ascii=False, separators=(",", ":"))
     json.dump({k: v for k, v in cache.items() if k in used}, open(path("traduzioni.json"), "w"),
               ensure_ascii=False, separators=(",", ":"))
-    print(f"traduzioni: {len(pivot)} nuove, {len(used)} in tutto, "
+    print(f"traduzioni: {len(pivot)} nuove, {len(used)} in tutto, {missing} progetti senza, "
           f"{os.path.getsize(path('catalogo.json')) // 1024} KB, {time.time() - start:.0f}s")
 
 
