@@ -1,0 +1,4 @@
+frasi da tradurre: {'en': 43, 'altro': 10}
+[2026-12-29 07:19:09.414] [ctranslate2] [thread 2393] [warning] The compute type inferred from the saved model is int8_float16, but the target device or backend do not support efficient int8_float16 computation. The model weights have been automatically converted to use the int8_float32 compute type instead.
+53/53 33s
+traduzioni: 53 nuove, 53 in tutto, 2 progetti senza, 22 KB, 33s
