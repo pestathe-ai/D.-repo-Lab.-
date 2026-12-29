@@ -28,6 +28,8 @@ class Score {
   /// Strumenti per programmatori.
   final bool devTool;
 
+  final bool skill;
+
   /// Senza README fattibilità e spazio sono stime prudenti.
   final bool partial;
   final bool hasMobileApp;
@@ -40,6 +42,7 @@ class Score {
     required this.spazio,
     required this.notSoftware,
     required this.devTool,
+    required this.skill,
     required this.partial,
     required this.hasMobileApp,
     required this.reasons,
@@ -54,17 +57,19 @@ class Score {
             : t;
   }
 
-  String get verdict => notSoftware
-      ? 'Non è un programma'
-      : devTool
-          ? 'Per programmatori'
-          : total >= 75
-              ? 'Ottimo candidato'
-              : total >= 60
-                  ? 'Interessante'
-                  : total >= 45
-                      ? 'Da valutare'
-                      : 'Poco adatto';
+  String get verdict => skill
+      ? 'Skill per IA'
+      : notSoftware
+          ? 'Non è un programma'
+          : devTool
+              ? 'Per programmatori'
+              : total >= 75
+                  ? 'Ottimo candidato'
+                  : total >= 60
+                      ? 'Interessante'
+                      : total >= 45
+                          ? 'Da valutare'
+                          : 'Poco adatto';
 }
 
 final _notSoftware = RegExp(
@@ -86,6 +91,18 @@ final _dev = RegExp(
 final _appLike = RegExp(
     r'\bapps?\b|\beditor\b|\btrack(er|ing)\b|\bplayer\b|\bmanager\b|\bplanner\b|\bviewer\b|\breader\b|\bconverter\b|\bgames?\b|\borganiz\w+|\bnotes?\b|\bnotebook\b|\bcalculator\b|\bwhiteboard\b|\bcalendar\b|\btodo\b|\btasks?\b|\brecipes?\b|\bmeals?\b|\bbudget\b|\bexpenses?\b|\bhabits?\b|\bworkouts?\b|\bfitness\b|\bphotos?\b|\bgallery\b|\bmusic\b|\bpodcasts?\b|\bmaps?\b|\btravel\b|\bweather\b|\bflashcards?\b|\blearn\b|\bvocabulary\b|\bpdf\b|\bscanner\b|\bqr ?code\b|\bfile (transfer|sharing)|\btransfer files\b|\bbookmarks?\b|\bpasswords?\b|\btimer\b|\bjournal\b|\bdiary\b|\bchess\b|\bsudoku\b|\bpuzzles?\b|\btranslat(or|ion)\b|\bsubtitles?\b|\brecorder\b|\binvoices?\b|\binventory\b|\bfinance\b|单词|笔记|播放器|小游戏',
     caseSensitive: false);
+
+/// Skill per assistenti IA come Claude: istruzioni, non programmi.
+final _skill = RegExp(
+    r'\b(agent|claude|codex|coding|ai|cursor|openclaw)( code| agent)? skills?\b|\bskills? (for|to) .{0,30}(agent|claude|codex|cursor|ai\b)|\bskill\.md\b|\bskill$',
+    caseSensitive: false);
+bool isSkillRepo(Repo r) {
+  final name = r.name.replaceAll(RegExp('[-_]'), ' ');
+  return _skill.hasMatch(name) ||
+      _skill.hasMatch(r.description) ||
+      r.name.toLowerCase() == 'skills' ||
+      r.topics.any((t) => _skill.hasMatch(t.replaceAll('-', ' ')));
+}
 
 /// Aggiunte per altri programmi o dispositivi: da sole non sono un'app.
 final _addon = RegExp(
@@ -121,16 +138,20 @@ Score scoreRepo(
   final topics = r.topics.toSet();
   final text = '${r.name.replaceAll(RegExp('[-_]'), ' ')} ${r.description} '
       '${r.topics.join(' ').replaceAll('-', ' ')}';
-  final notSoftware = _notSoftware.hasMatch(text);
+  final skill = isSkillRepo(r);
+  final notSoftware = !skill && _notSoftware.hasMatch(text);
   if (notSoftware)
     contro('Sembra una raccolta, un corso o dati, non un programma');
 
   // Le etichette di libreria e i termini tecnici pesano più delle parole
   // generiche come "app" o "editor".
   final lib = topics.any(_libTopics.contains);
-  final devTool = !notSoftware && (lib || _dev.hasMatch(text));
-  if (devTool)
+  final devTool = skill || (!notSoftware && (lib || _dev.hasMatch(text)));
+  if (skill) {
+    nota('È una skill: istruzioni per un assistente IA come Claude, non un\'app. Può comunque dare un\'idea');
+  } else if (devTool) {
     contro('Sembra uno strumento per programmatori, non un\'app per tutti');
+  }
 
   // Interesse: stelle (18) + crescita (12), in scala logaritmica.
   final log10 = r.stars <= 0 ? 0.0 : math.log(r.stars) / math.ln10;
@@ -254,6 +275,7 @@ Score scoreRepo(
     spazio: s,
     notSoftware: notSoftware,
     devTool: devTool,
+    skill: skill,
     partial: readme == null,
     hasMobileApp: store || looksMobile,
     reasons: why,

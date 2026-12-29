@@ -4,6 +4,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:d_repo_lab/core/about.dart';
 import 'package:d_repo_lab/core/catalog.dart';
 import 'package:d_repo_lab/core/growth.dart';
 import 'package:d_repo_lab/core/readme.dart';
@@ -20,6 +21,7 @@ Future<void> main(List<String> args) async {
   final now = DateTime.now().toUtc();
   final gh = Github(null, Platform.environment['GITHUB_TOKEN']);
   final outFile = File('$dir/catalogo.json');
+  final textFile = File('$dir/testi.json'); // in lingua originale
   final histFile = File('$dir/storico.json');
 
   final old = <String, CatalogEntry>{};
@@ -28,6 +30,10 @@ Future<void> main(List<String> args) async {
       old[e.repo.fullName] = e;
     }
   }
+  final oldTexts = textFile.existsSync()
+      ? (jsonDecode(textFile.readAsStringSync()) as Map<String, dynamic>)
+          .map((k, v) => MapEntry(k, About.fromJson(v as Map<String, dynamic>)))
+      : <String, About>{};
   final history = histFile.existsSync()
       ? StarHistory.fromJson(
           jsonDecode(histFile.readAsStringSync()) as Map<String, dynamic>)
@@ -78,19 +84,33 @@ Future<void> main(List<String> args) async {
 
   // README: si rileggono solo i progetti nuovi o aggiornati.
   final signals = <String, ReadmeSignals>{};
-  final todo = <String>[];
+  final texts = <String, About>{};
+  final todo = <Repo>[];
   for (final r in found.values) {
     final o = old[r.fullName];
     if (o?.signals != null) signals[r.fullName] = o!.signals!;
-    if (o?.signals == null || o!.repo.pushedAt != r.pushedAt)
-      todo.add(r.fullName);
+    final t = oldTexts[r.fullName];
+    texts[r.fullName] = About(
+        short: plain(r.description),
+        long: t?.long ?? '',
+        skills: t?.skills ?? const [],
+        skillCount: t?.skillCount ?? 0);
+    if (o?.signals == null || t == null || o!.repo.pushedAt != r.pushedAt) {
+      todo.add(r);
+    }
   }
   var next = 0;
   Future<void> worker() async {
     while (next < todo.length) {
-      final n = todo[next++];
-      final s = await gh.readme(n);
-      if (s != null) signals[n] = s;
+      final r = todo[next++], n = r.fullName, t = texts[n]!;
+      final md = await gh.readme(n);
+      if (md != null && md.isNotEmpty) signals[n] = ReadmeSignals.read(md);
+      final k = isSkillRepo(r) ? await gh.skills(n) : null;
+      texts[n] = About(
+          short: t.short,
+          long: md == null ? t.long : readmeIntro(md),
+          skills: k?.skills ?? t.skills,
+          skillCount: k?.count ?? t.skillCount);
     }
   }
 
@@ -103,8 +123,12 @@ Future<void> main(List<String> args) async {
     for (final r in found.values)
       CatalogEntry(r, signals[r.fullName], history.weekly(r.fullName)),
   ]).encode());
+  textFile.writeAsStringSync(
+      jsonEncode(texts.map((k, v) => MapEntry(k, v.toJson()))));
   histFile.writeAsStringSync(jsonEncode(history.toJson()));
   print('catalogo: ${found.length} progetti, README letti ora: ${todo.length}, '
-      'con README: ${signals.length}, ${outFile.lengthSync() ~/ 1024} KB');
+      'con README: ${signals.length}, '
+      'con skill: ${texts.values.where((t) => t.skillCount > 0).length}, '
+      '${outFile.lengthSync() ~/ 1024} KB');
   exit(0);
 }

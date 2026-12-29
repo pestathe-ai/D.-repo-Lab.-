@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'about.dart';
 import 'readme.dart';
 import 'repo.dart';
 
@@ -9,7 +10,10 @@ class CatalogEntry {
 
   /// Stelle a settimana misurate, null finché non ci sono abbastanza giorni.
   final double? growth;
-  const CatalogEntry(this.repo, this.signals, this.growth);
+
+  /// Testi in italiano, aggiunti da tool/translate.py.
+  final About? about;
+  const CatalogEntry(this.repo, this.signals, this.growth, [this.about]);
 }
 
 /// Elenco preparato ogni giorno da GitHub Actions (tool/build_catalog.dart).
@@ -26,6 +30,9 @@ class Catalog {
           Repo.fromJson(e as Map<String, dynamic>),
           e['signals'] == null ? null : ReadmeSignals.fromJson(e['signals'] as List),
           (e['growth'] as num?)?.toDouble(),
+          e['it'] == null
+              ? null
+              : About.fromJson(e['it'] as Map<String, dynamic>),
         ),
     ]);
   }
@@ -39,6 +46,7 @@ class Catalog {
               if (e.signals != null) 'signals': e.signals!.toJson(),
               if (e.growth != null)
                 'growth': double.parse(e.growth!.toStringAsFixed(1)),
+              if (e.about != null) 'it': e.about!.toJson(),
             }
         ],
       });

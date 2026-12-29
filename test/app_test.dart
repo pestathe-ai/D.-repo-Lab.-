@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:d_repo_lab/core/repo.dart';
 import 'package:d_repo_lab/core/search_plan.dart';
 import 'package:d_repo_lab/main.dart';
 import 'package:d_repo_lab/services/github.dart';
 import 'package:d_repo_lab/services/scout.dart';
 import 'package:d_repo_lab/services/store.dart';
+import 'package:d_repo_lab/services/translator.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -34,13 +36,25 @@ final catalog = jsonEncode({
   'repos': [
     item('a/heavy', license: 'MIT', signals: ['server']),
     item('b/light', signals: ['browser', 'offline']),
-    item('c/chef', topic: 'recipes', stars: 5000, signals: []),
+    {
+      ...item('c/chef', topic: 'recipes', stars: 5000, signals: []),
+      'it': {'s': 'Raccoglie le tue ricette', 'l': 'Spiegazione lunga.'},
+    },
   ],
 });
 
 /// Finto GitHub che conta le ricerche; [limited] risposte 403 all'inizio.
-class Fake {
+class Fake implements Translator {
+  bool noModel = false;
+  @override
+  Future<String> toItalian(String t) async =>
+      noModel ? throw StateError('x') : 'IT $t';
+  @override
+  Future<String> toEnglish(String t) async =>
+      noModel ? throw StateError('x') : (t == 'prova' ? 'demo' : t);
+
   int searches = 0, catalogs = 0;
+  String? query;
   int limited;
   bool offline;
   Fake({this.limited = 0, this.offline = false});
@@ -52,18 +66,25 @@ class Fake {
       return http.Response(catalog, 200);
     }
     if (r.url.host == 'api.github.com') {
+      if (r.url.path.contains('/git/trees/')) {
+        return http.Response(jsonEncode({'tree': [{'path': 'skills/pdf/SKILL.md'}]}), 200);
+      }
       searches++;
+      query = r.url.queryParameters['q'];
       if (limited-- > 0) return http.Response('{}', 403, headers: {'retry-after': '1'});
       return http.Response(jsonEncode({'items': [item('d/live')]}), 200);
     }
-    return http.Response('Runs in the browser', 200);
+    if (r.url.path.endsWith('SKILL.md')) {
+      return http.Response('---\nname: pdf\ndescription: Reads PDF files\n---\n', 200);
+    }
+    return http.Response('# Demo\n\nRuns in the browser and plans every meal of your week.', 200);
   });
 }
 
 Future<Scout> scout(Fake f, {Directory? dir}) async {
   SharedPreferences.setMockInitialValues({});
   final d = dir ?? Directory.systemTemp.createTempSync('repolab');
-  return Scout(Store(await SharedPreferences.getInstance(), d), Github(f.client),
+  return Scout(Store(await SharedPreferences.getInstance(), d), Github(f.client), f,
       clock: () => now);
 }
 
@@ -129,6 +150,43 @@ void main() {
     expect(names(s), hasLength(3));
   });
 
+  test('fuori catalogo: testi tradotti e ricerca in italiano', () async {
+    final f = Fake();
+    final s = await scout(f);
+    await s.start();
+    await s.searchText('prova');
+    expect(f.query, startsWith('demo '));
+    final live = s.results.firstWhere((x) => x.repo.name == 'live').repo;
+    expect(s.about(live)!.short, startsWith('IT Demo with'));
+    expect(s.phoneTranslated(live), isTrue);
+    await s.loadAbout(live);
+    expect(s.about(live)!.long, startsWith('IT Runs in the browser'));
+    // Una skill: si legge anche il suo SKILL.md.
+    final k = Repo.fromJson(item('x/pdf-skill', topic: 'claude-skills'));
+    await s.loadAbout(k);
+    expect(s.about(k)!.skills.single.description, 'IT Reads PDF files');
+    expect(s.score(k).verdict, 'Skill per IA');
+    // Resta sul telefono.
+    expect(Scout(s.store, Github(f.client), f).about(live)!.long, isNotEmpty);
+  });
+
+  test('senza traduttore l\'app funziona e lo dice', () async {
+    final f = Fake()..noModel = true;
+    final s = await scout(f);
+    await s.start();
+    await s.searchText('demo');
+    expect(names(s), contains('live'));
+    expect(s.translateError, isNotNull);
+    expect(s.translating, isFalse);
+  });
+
+  test('il catalogo in italiano si cerca in italiano', () async {
+    final s = await scout(Fake());
+    await s.start();
+    await s.searchText('ricette');
+    expect(names(s), contains('chef'));
+  });
+
   test('una scelta nuova annulla l\'attesa', () async {
     final s = await scout(Fake(limited: 99));
     await s.start();
@@ -178,7 +236,7 @@ void main() {
       expect(find.text('Copia per Claude'), findsOneWidget);
       await t.scrollUntilVisible(find.text('Solo ispirazione'), 200);
       expect(t.takeException(), isNull);
-      await t.pageBack();
+      await t.tap(find.byTooltip('Indietro'));
       await t.pumpAndSettle();
       await t.tap(find.text('Top 100'));
       await t.pumpAndSettle();

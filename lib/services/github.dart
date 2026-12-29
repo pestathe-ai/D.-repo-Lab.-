@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import '../core/readme.dart';
+import '../core/about.dart';
 import '../core/repo.dart';
 
 class GithubException implements Exception {
@@ -79,22 +79,61 @@ class Github {
     return Duration(seconds: (s ?? 60).clamp(2, 90));
   }
 
-  /// Indizi dal README, o null se non si trova o la rete non risponde.
-  Future<ReadmeSignals?> readme(String fullName) async {
+  /// Il README, vuoto se non esiste, null se la rete non risponde.
+  Future<String?> readme(String fullName) async {
     for (final n in _names) {
-      try {
-        final r = await _client
-            .get(Uri.https('raw.githubusercontent.com', '/$fullName/HEAD/$n'))
-            .timeout(_timeout);
-        if (r.statusCode == 404) continue;
-        if (r.statusCode != 200) return null;
-        final t = utf8.decode(r.bodyBytes, allowMalformed: true);
-        return ReadmeSignals.read(
-            t.length > _maxReadme ? t.substring(0, _maxReadme) : t);
-      } catch (_) {
-        return null;
-      }
+      final t = await _raw(fullName, n);
+      if (t == null) return null;
+      if (t.isEmpty) continue;
+      return t.length > _maxReadme ? t.substring(0, _maxReadme) : t;
     }
-    return null;
+    return '';
+  }
+
+  Future<String?> _raw(String fullName, String path) async {
+    try {
+      final r = await _client
+          .get(Uri(
+              scheme: 'https',
+              host: 'raw.githubusercontent.com',
+              pathSegments: [...fullName.split('/'), 'HEAD', ...path.split('/')]))
+          .timeout(_timeout);
+      if (r.statusCode == 404) return '';
+      if (r.statusCode != 200) return null;
+      return utf8.decode(r.bodyBytes, allowMalformed: true);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static const maxSkills = 15;
+
+  /// Le skill del progetto (al massimo [maxSkills]) e quante sono in tutto.
+  /// null se GitHub non risponde.
+  Future<({List<Skill> skills, int count})?> skills(String fullName) async {
+    try {
+      final r = await _client.get(
+          Uri.https('api.github.com', '/repos/$fullName/git/trees/HEAD',
+              {'recursive': '1'}),
+          headers: {
+            'Accept': 'application/vnd.github+json',
+            'User-Agent': 'D-Repo-Lab',
+            if (token != null) 'Authorization': 'Bearer $token',
+          }).timeout(_timeout);
+      if (r.statusCode != 200) return null;
+      final tree = (jsonDecode(utf8.decode(r.bodyBytes)) as Map)['tree'] as List;
+      final paths = skillPaths([for (final t in tree) '${t['path']}']);
+      final texts = await Future.wait(
+          [for (final p in paths.take(maxSkills)) _raw(fullName, p)]);
+      return (
+        skills: [
+          for (final (i, t) in texts.indexed)
+            if (t != null) ?parseSkill(t, i < paths.length ? paths[i] : ''),
+        ],
+        count: paths.length,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 }

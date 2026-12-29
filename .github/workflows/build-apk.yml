@@ -105,3 +105,44 @@ jobs:
             Telefoni vecchi: app-armeabi-v7a-release.apk.
           files: build/app/outputs/flutter-apk/*-release.apk
 
+
+  # Prova dell'app su un emulatore: non blocca la pubblicazione.
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: ./tool/setup_platforms.sh
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: App
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          profile: pixel_6
+          script: bash tool/emulator_test.sh
+      # Solo dai rami di prova: anteprime delle schermate nel ramo "anteprime".
+      - name: Previews
+        if: always() && github.ref != 'refs/heads/main'
+        run: |
+          echo "::notice title=anteprime::$(ls shots | tr '\n' ' ')"
+          cd shots && git init -q -b anteprime && git add -A
+          {
+            git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Anteprime" &&
+            git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" anteprime
+          } > ../push.log 2>&1 || echo "::error title=anteprime::$(tr '\n' ' ' < ../push.log)"

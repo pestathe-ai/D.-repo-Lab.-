@@ -32,6 +32,7 @@ class _HomePageState extends State<HomePage> {
         repo: x.repo,
         score: x.score,
         favorite: s.isFavorite(x.repo),
+        about: s.about(x.repo),
         onFavorite: () => s.toggleFavorite(x.repo),
         onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (_) => DetailPage(scout: s, repo: x.repo))),
@@ -146,7 +147,7 @@ class _HomePageState extends State<HomePage> {
             textInputAction: TextInputAction.search,
             onSubmitted: s.searchText,
             decoration: InputDecoration(
-              hintText: 'Es. meal planner',
+              hintText: 'Es. ricette, spese, allenamento',
               prefixIcon: const Icon(Icons.search),
               suffixIcon: ListenableBuilder(
                 listenable: _text,
@@ -216,7 +217,16 @@ class _HomePageState extends State<HomePage> {
               'Intanto vedi i risultati del catalogo.',
               bar: true)
         else if (s.searching)
-          _note('Cerco anche su tutto GitHub.', bar: true),
+          _note(
+              s.english != null && s.english!.toLowerCase() != s.text.toLowerCase()
+                  ? 'Cerco anche su tutto GitHub: "${s.english}".'
+                  : 'Cerco anche su tutto GitHub.',
+              bar: true),
+        if (s.translating)
+          _note(
+              'Traduco le descrizioni in italiano. La prima volta scarico il traduttore, circa 30 MB.',
+              bar: true),
+        if (s.translateError != null) _note(s.translateError!),
         if (s.readingReadmes)
           _note(
               'Leggo i README: ${s.readmeDone} di ${s.readmeTotal}. '

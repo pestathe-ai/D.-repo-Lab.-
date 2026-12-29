@@ -1,3 +1,4 @@
+import 'package:d_repo_lab/core/about.dart';
 import 'package:d_repo_lab/core/catalog.dart';
 import 'package:d_repo_lab/core/growth.dart';
 import 'package:d_repo_lab/core/license.dart';
@@ -110,6 +111,51 @@ void main() {
         startsWith('meal planner stars 9 stars:100..2000 pushed:>2025-12-27'));
     expect(textQuery(' "" ', now: now), isNull);
     expect(textQuery('todo', now: now), contains('stars:>=100 '));
+  });
+
+  test('README: prende la spiegazione, non menu, badge e istruzioni', () {
+    const md = '''
+# Nome
+[![License](https://x/y.svg)](LICENSE) [English](a) | [中文](b) | [Deutsch](c)
+
+<p align="center"><img src="a.png"></p>
+
+**Nome** plans your [weekly meals](https://x) and builds the shopping list. Use it like this:
+
+```sh
+npm install and a very long line of text that must never appear in the result
+```
+
+## Installation
+
+Run the installer and then wait for a very long time until it completes.
+''';
+    expect(readmeIntro(md),
+        'Nome plans your weekly meals and builds the shopping list.');
+    expect(readmeIntro('# X\n\n- Splits a restaurant bill between friends\n- short'),
+        'Splits a restaurant bill between friends.');
+    expect(cutSentences('Prima frase completa. ${'parola ' * 50}', 60),
+        'Prima frase completa.');
+  });
+
+  test('SKILL.md: intestazione semplice, tra virgolette e su più righe', () {
+    expect(parseSkill('---\nname: a\ndescription: "Reads files"\n---', 'a/SKILL.md')!.description,
+        'Reads files');
+    final k = parseSkill('---\ndescription: >\n  Reads\n  files\nlicense: MIT\n---', 'skills/pdf/SKILL.md')!;
+    expect(k.name, 'pdf');
+    expect(k.description, 'Reads files');
+    expect(parseSkill('niente', 'a/SKILL.md'), isNull);
+    expect(skillPaths(['.claude/skills/a/SKILL.md', 'skills/a/SKILL.md', 'x.md', 'skills/b/SKILL.md']),
+        ['skills/a/SKILL.md', 'skills/b/SKILL.md']);
+  });
+
+  test('riconosce le skill', () {
+    for (final d in ['Agent skill that cleans text', 'Skills for Claude Code', 'A Claude skill']) {
+      expect(isSkillRepo(repo(desc: d)), isTrue, reason: d);
+    }
+    expect(isSkillRepo(repo(desc: 'Learn new skills with flashcards')), isFalse);
+    final r = repo(desc: 'Agent skill that cleans text');
+    expect(claudePrompt(r, sc(r)), contains('cosa fa ogni skill'));
   });
 
   test('fasce di notorietà senza buchi', () {

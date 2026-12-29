@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/about.dart';
 import '../core/license.dart';
 import '../core/prompt.dart';
 import '../core/repo.dart';
@@ -9,10 +10,23 @@ import '../core/score.dart';
 import '../services/scout.dart';
 import 'theme.dart';
 
-class DetailPage extends StatelessWidget {
+class DetailPage extends StatefulWidget {
   final Scout scout;
   final Repo repo;
   const DetailPage({super.key, required this.scout, required this.repo});
+  @override
+  State<DetailPage> createState() => _DetailPageState();
+}
+
+class _DetailPageState extends State<DetailPage> {
+  Scout get scout => widget.scout;
+  Repo get repo => widget.repo;
+
+  @override
+  void initState() {
+    super.initState();
+    scout.loadAbout(repo);
+  }
 
   Future<void> _open(BuildContext context, Uri u) async {
     final m = ScaffoldMessenger.of(context);
@@ -25,7 +39,7 @@ class DetailPage extends StatelessWidget {
 
   Future<void> _copy(BuildContext context, Score s) async {
     final m = ScaffoldMessenger.of(context);
-    await Clipboard.setData(ClipboardData(text: claudePrompt(repo, s)));
+    await Clipboard.setData(ClipboardData(text: claudePrompt(repo, s, scout.about(repo))));
     m.showSnackBar(
         const SnackBar(content: Text('Copiato. Ora incollalo in una chat con Claude.')));
   }
@@ -38,6 +52,7 @@ class DetailPage extends StatelessWidget {
           final fav = scout.isFavorite(repo);
           final kind = licenseKind(repo.license);
           final color = scoreColor(s.total);
+          final a = scout.about(repo) ?? About(short: plain(repo.description));
           return Scaffold(
             appBar: AppBar(
               title: Text(repo.name, overflow: TextOverflow.ellipsis),
@@ -67,10 +82,57 @@ class DetailPage extends StatelessWidget {
               children: [
                 Text('di ${repo.owner}',
                     style: const TextStyle(color: Marchio.tenue)),
-                if (repo.description.isNotEmpty) ...[
+                if (a.short.isNotEmpty) ...[
                   const SizedBox(height: 10),
-                  Text(repo.description,
+                  Text(a.short,
                       style: const TextStyle(fontSize: 15.5, height: 1.45)),
+                ],
+                if (scout.isLoadingAbout(repo)) ...[
+                  const SizedBox(height: 14),
+                  const Text('Leggo e traduco la spiegazione.',
+                      style: TextStyle(color: Marchio.tenue)),
+                  const SizedBox(height: 6),
+                  const LinearProgressIndicator(),
+                ],
+                if (a.long.isNotEmpty) ...[
+                  const _Title('Cosa fa'),
+                  Text(a.long, style: const TextStyle(height: 1.5)),
+                ],
+                if (a.skills.isNotEmpty) ...[
+                  _Title(a.skillCount > 1
+                      ? 'Le ${a.skillCount} skill e a cosa servono'
+                      : 'A cosa serve la skill'),
+                  for (final k in a.skills)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(k.name,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  color: Marchio.blu)),
+                          const SizedBox(height: 2),
+                          Text(k.description,
+                              style: const TextStyle(height: 1.45)),
+                        ],
+                      ),
+                    ),
+                  if (a.skillCount > a.skills.length)
+                    Text(
+                        'Qui ne vedi ${a.skills.length}: le altre sono su GitHub.',
+                        style: const TextStyle(color: Marchio.tenue)),
+                ],
+                if (a.long.isNotEmpty || a.short.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                      scout.phoneTranslated(repo)
+                          ? 'Tradotto da Google sul telefono'
+                          : scout.about(repo) != null
+                              ? 'Traduzione automatica'
+                              : 'In lingua originale',
+                      style:
+                          const TextStyle(fontSize: 12, color: Marchio.tenue)),
                 ],
                 const SizedBox(height: 18),
                 Row(

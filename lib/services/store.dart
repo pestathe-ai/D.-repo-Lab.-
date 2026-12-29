@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/about.dart';
 import '../core/readme.dart';
 import '../core/repo.dart';
 
@@ -52,6 +53,22 @@ class Store {
       (j) => [for (final r in j as List) Repo.fromJson(r as Map<String, dynamic>)]);
   Future<void> saveFavorites(Iterable<Repo> l) =>
       _p.setString('preferiti', jsonEncode([for (final r in l) r.toJson()]));
+
+  /// Testi già tradotti dal telefono, per i progetti fuori catalogo.
+  Map<String, About> get abouts => _read(
+      'testi',
+      <String, About>{},
+      (j) => {
+            for (final e in (j as Map).entries)
+              '${e.key}': About.fromJson(e.value as Map<String, dynamic>),
+          });
+
+  Future<void> saveAbouts(Map<String, About> m) {
+    final l = m.entries.toList();
+    final keep = l.length > 400 ? l.sublist(l.length - 400) : l;
+    return _p.setString(
+        'testi', jsonEncode({for (final e in keep) e.key: e.value.toJson()}));
+  }
 
   Map<String, ReadmeSignals> get signals => _read(
       'readme',

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' hide Category;
 
+import '../core/about.dart';
 import '../core/catalog.dart';
 import '../core/license.dart';
 import '../core/readme.dart';
@@ -10,16 +11,20 @@ import '../core/score.dart';
 import '../core/search_plan.dart';
 import 'github.dart';
 import 'store.dart';
+import 'translator.dart';
 
 typedef Ranked = ({Repo repo, Score score});
 
 class Scout extends ChangeNotifier {
   final Store store;
   final Github github;
+  final Translator translator;
   final DateTime Function() clock;
 
-  Scout(this.store, this.github, {this.clock = DateTime.now})
-      : _signals = store.signals {
+  Scout(this.store, this.github, this.translator,
+      {this.clock = DateTime.now})
+      : _signals = store.signals,
+        _abouts = store.abouts {
     for (final r in store.favorites) {
       _favorites[r.fullName] = r;
     }
@@ -31,6 +36,8 @@ class Scout extends ChangeNotifier {
   // Dati
   Map<String, CatalogEntry> _catalog = {};
   final Map<String, ReadmeSignals> _signals; // letti dal telefono
+  final Map<String, About> _abouts; // tradotti dal telefono
+  final Map<String, String> _intros = {}; // inizio README, da tradurre
   final Map<String, Repo> _favorites = {};
   final Map<String, List<Repo>> _searches = {}; // ricerche già fatte
   final Map<String, Score> _scores = {};
@@ -40,6 +47,7 @@ class Scout extends ChangeNotifier {
   // Scelte
   final Set<Category> selected = {};
   String text = '';
+  String? english; // la ricerca tradotta, usata su GitHub
   Fame? fame;
   LicenseKind? license;
   bool hideMobile = false;
@@ -125,6 +133,83 @@ class Scout extends ChangeNotifier {
     _changed();
   }
 
+  // --- Testi in italiano ----------------------------------------------------
+
+  About? about(Repo r) => _catalog[r.fullName]?.about ?? _abouts[r.fullName];
+
+  /// Tradotto dal telefono e non nel catalogo: Google chiede di dirlo.
+  bool phoneTranslated(Repo r) =>
+      _catalog[r.fullName]?.about == null &&
+      (_abouts[r.fullName]?.short.isNotEmpty ?? false);
+
+  bool translating = false;
+  String? translateError;
+  final Set<String> _loading = {};
+  bool isLoadingAbout(Repo r) => _loading.contains(r.fullName);
+
+  Future<String> _it(String t) async =>
+      t.isEmpty ? '' : await translator.toItalian(t);
+
+  /// Le descrizioni dei risultati trovati su GitHub e non nel catalogo.
+  Future<void> _translateLive(int run) async {
+    final todo = [
+      for (final x in _rank(_live))
+        if (about(x.repo) == null && x.repo.description.isNotEmpty) x.repo
+    ];
+    if (todo.isEmpty) return;
+    translating = true;
+    translateError = null;
+    _changed();
+    try {
+      for (final (i, r) in todo.indexed) {
+        final s = await _it(plain(r.description));
+        _abouts.putIfAbsent(r.fullName, () => About(short: s));
+        if (run != _run) break;
+        if (i % 5 == 4) _changed();
+      }
+    } catch (_) {
+      translateError =
+          'Non riesco a scaricare il traduttore: alcune descrizioni restano in lingua originale.';
+    }
+    if (run != _run) return;
+    translating = false;
+    _changed();
+    await store.saveAbouts(_abouts);
+  }
+
+  /// Completa la spiegazione quando si apre un progetto fuori catalogo.
+  Future<void> loadAbout(Repo r) async {
+    final n = r.fullName, now = about(r);
+    if (_catalog[n]?.about != null ||
+        (now?.long.isNotEmpty ?? false) ||
+        !_loading.add(n)) {
+      return;
+    }
+    scheduleMicrotask(_changed);
+    try {
+      var intro = _intros[n];
+      if (intro == null) {
+        final md = await github.readme(n);
+        if (md != null) intro = _intros[n] = readmeIntro(md);
+      }
+      final k = isSkillRepo(r) ? await github.skills(n) : null;
+      _abouts[n] = About(
+        short: now?.short ?? await _it(plain(r.description)),
+        long: await _it(intro ?? ''),
+        skills: [
+          for (final s in k?.skills ?? const <Skill>[])
+            Skill(s.name, await _it(s.description))
+        ],
+        skillCount: k?.count ?? 0,
+      );
+      await store.saveAbouts(_abouts);
+    } catch (_) {
+      translateError = 'Traduzione non riuscita: controlla la connessione.';
+    }
+    _loading.remove(n);
+    _changed();
+  }
+
   // --- Classifica ---------------------------------------------------------
 
   Score score(Repo r) => _scores[r.fullName] ??= scoreRepo(r,
@@ -138,9 +223,12 @@ class Scout extends ChangeNotifier {
           return d != 0 ? d : b.repo.stars.compareTo(a.repo.stars);
         });
 
-  static bool _matches(Repo r, List<String> words) {
-    final t = '${r.fullName} ${r.description} ${r.topics.join(' ')}'.toLowerCase();
-    return words.every(t.contains);
+  bool _matches(Repo r, List<List<String>> queries) {
+    final a = about(r);
+    final t = '${r.fullName} ${r.description} ${r.topics.join(' ')} '
+            '${a?.short ?? ''} ${a?.long ?? ''}'
+        .toLowerCase();
+    return queries.any((words) => words.every(t.contains));
   }
 
   List<Ranked> get results => _cached ??= _compute();
@@ -148,7 +236,10 @@ class Scout extends ChangeNotifier {
   List<Ranked> _compute() {
     final Iterable<Repo> base;
     if (text.isNotEmpty) {
-      final words = text.toLowerCase().split(RegExp(r'\s+'));
+      final words = [
+        for (final q in {text, english ?? text})
+          q.toLowerCase().split(RegExp(r'\s+'))
+      ];
       base = {
         for (final e in _catalog.values)
           if (_matches(e.repo, words)) e.repo.fullName: e.repo,
@@ -225,6 +316,8 @@ class Scout extends ChangeNotifier {
   void _stopSearch() {
     _run++;
     text = '';
+    english = null;
+    translating = false;
     _live = [];
     searching = false;
     waitSeconds = 0;
@@ -241,20 +334,38 @@ class Scout extends ChangeNotifier {
     if (t.trim().isEmpty) return clearText();
     selected.clear();
     text = t.trim();
+    english = null;
     await _search();
   }
 
   Future<void> repeat() => _search();
 
   Future<void> _search() async {
-    final q = textQuery(text, fame: fame, now: clock());
     final run = ++_run; // una ricerca nuova annulla la precedente
-    error = null;
+    error = translateError = null;
+    translating = false;
     waitSeconds = readmeDone = readmeTotal = 0;
+    _live = [];
+    searching = true;
+    _changed(); // i risultati del catalogo si vedono subito
+    // GitHub è quasi tutto in inglese: "ricette" si cerca come "recipes".
+    if (english == null) {
+      try {
+        final e = await translator.toEnglish(text);
+        if (run != _run) return;
+        if (e.trim().isNotEmpty) english = e.trim();
+      } catch (_) {
+        if (run != _run) return;
+      }
+    }
+    final q = textQuery(english ?? text, fame: fame, now: clock());
     _live = _searches[q ?? ''] ?? [];
     searching = q != null && !_searches.containsKey(q);
-    _changed(); // i risultati del catalogo si vedono subito
-    if (!searching) return;
+    _changed();
+    if (!searching) {
+      await _translateLive(run);
+      return;
+    }
 
     // Se GitHub chiede di aspettare, aspetta e riprova da sola.
     for (var tries = 0;; tries++) {
@@ -306,12 +417,16 @@ class Scout extends ChangeNotifier {
         final n = todo[next++];
         final s = await github.readme(n);
         if (run != _run) return;
-        if (s != null) fresh[n] = s;
+        if (s != null && s.isNotEmpty) {
+          fresh[n] = ReadmeSignals.read(s);
+          _intros[n] = readmeIntro(s);
+        }
         readmeDone++;
         notifyListeners();
       }
     }
 
+    final words = _translateLive(run);
     await Future.wait([for (var i = 0; i < 6; i++) worker()]);
     _signals.addAll(fresh);
     fresh.keys.forEach(_scores.remove);
@@ -319,5 +434,6 @@ class Scout extends ChangeNotifier {
     readmeTotal = readmeDone = 0;
     _changed();
     await store.saveSignals(_signals);
+    await words;
   }
 }

@@ -17,6 +17,7 @@ const categories = [
   Category('viaggi', 'Viaggi e mappe', ['travel', 'maps', 'gps', 'weather', 'openstreetmap']),
   Category('utilita', 'Utilità', ['qrcode', 'file-sharing', 'calculator', 'password-manager', 'converter']),
   Category('ia', 'IA', ['speech-recognition', 'on-device-ai', 'image-generation', 'text-to-speech', 'translation']),
+  Category('skill', 'Skill per Claude', ['claude-skills', 'agent-skills', 'claude-code-skills', 'skills', 'ai-skills']),
   Category('giochi', 'Giochi', ['puzzle-game', 'chess', 'browser-game', 'board-game', 'sudoku']),
 ];
 
