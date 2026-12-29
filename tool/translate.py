@@ -5,7 +5,7 @@ Legge testi.json, aggiunge "it" a catalogo.json. Le traduzioni già fatte
 restano in traduzioni.json e non si rifanno.
 Modelli OPUS-MT dell'Università di Helsinki (CC-BY 4.0 / Apache 2.0).
 """
-import hashlib, json, os, re, shutil, subprocess, sys, time
+import hashlib, io, json, os, re, subprocess, sys, time, urllib.request, zipfile
 
 DIR, MODELS = sys.argv[1], sys.argv[2]
 EN_IT = "Helsinki-NLP/opus-mt-tc-big-en-it"
@@ -21,28 +21,31 @@ import ctranslate2
 from transformers import AutoTokenizer
 
 
-def local(name):
-    """Scarica il modello e lo salva in safetensors, che si carica sempre."""
-    import torch
-    from huggingface_hub import snapshot_download
-    from safetensors.torch import save_file
-    src = snapshot_download(name, allow_patterns=["*.json", "*.spm", "*.txt", "pytorch_model.bin", "model.safetensors"])
-    if os.path.exists(os.path.join(src, "model.safetensors")):
-        return src
-    dst = os.path.join(MODELS, "src-" + name.split("/")[1])
-    shutil.copytree(src, dst, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.bin"))
-    w = torch.load(os.path.join(src, "pytorch_model.bin"), map_location="cpu", weights_only=True)
-    save_file({k: v.clone().contiguous() for k, v in w.items()},
-              os.path.join(dst, "model.safetensors"), metadata={"format": "pt"})
-    return dst
+# Per questi due i pesi su Hugging Face sono in un formato che può eseguire
+# codice: si usano gli originali dell'università, che contengono solo numeri.
+ORIGINAL = {
+    ZH_EN: "https://object.pouta.csc.fi/Tatoeba-MT-models/zho-eng/opus-2020-07-17.zip",
+    MUL_EN: "https://object.pouta.csc.fi/Tatoeba-MT-models/mul-eng/opus2m-2020-08-01.zip",
+}
+
+
+def convert(name, out):
+    url = ORIGINAL.get(name)
+    if not url:
+        cmd = ["ct2-transformers-converter", "--model", name]
+    else:
+        src = os.path.join(MODELS, "src-" + name.split("/")[1])
+        with urllib.request.urlopen(url, timeout=300) as r, zipfile.ZipFile(io.BytesIO(r.read())) as z:
+            z.extractall(src)
+        cmd = ["ct2-opus-mt-converter", "--model_dir", src]
+    subprocess.run(cmd + ["--output_dir", out, "--quantization", "int8", "--force"], check=True)
 
 
 class Model:
     def __init__(self, name):
         out = os.path.join(MODELS, name.split("/")[1])
         if not os.path.exists(os.path.join(out, "model.bin")):
-            subprocess.run(["ct2-transformers-converter", "--model", local(name), "--output_dir", out,
-                            "--quantization", "int8", "--force"], check=True)
+            convert(name, out)
         self.tok = AutoTokenizer.from_pretrained(name)
         self.tr = ctranslate2.Translator(out, device="cpu", inter_threads=2,
                                          intra_threads=max(1, (os.cpu_count() or 2) // 2))
