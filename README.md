@@ -2,6 +2,12 @@
 
 App Android che trova su GitHub i progetti più adatti a diventare un'app. Un'app Dom Studio.
 
+## Novità v0.3
+- **Tutto in italiano**: descrizioni e spiegazioni di ogni progetto del catalogo.
+- **Cosa fa**: ogni progetto ha una spiegazione presa dal suo README.
+- **Skill**: categoria "Skill per Claude" e, per ogni progetto, l'elenco delle skill con a cosa servono.
+- La ricerca libera si scrive in italiano: l'app la traduce per GitHub.
+
 ## Novità v0.2
 - **Catalogo giornaliero**: le categorie filtrano all'istante, senza limiti di ricerca.
 - **Top 100**: i migliori progetti di qualunque argomento, senza categorie.
@@ -21,7 +27,13 @@ si riprende l'idea, non il codice.
 
 Gratis, senza account, senza chiavi e senza server: i dati restano sul telefono.
 
+## Traduzioni
+- Catalogo: `tool/translate.py`, con i modelli aperti [OPUS-MT](https://huggingface.co/Helsinki-NLP)
+  dell'Università di Helsinki (CC-BY 4.0 / Apache 2.0), eseguiti su GitHub Actions.
+- Progetti fuori catalogo: Google ML Kit, sul telefono. Scarica i modelli una volta, circa 30 MB per lingua.
+
 ## Limiti
+- Le traduzioni sono automatiche: possono contenere errori, soprattutto con i termini tecnici.
 - Gli indizi vengono da regole fisse sul testo del README: possono sbagliare, vanno verificati.
 - "Non risulta un'app Android" vale solo per il README: controlla sul Play Store.
 - La crescita settimanale compare quando il catalogo ha almeno 3 giorni di storico.
