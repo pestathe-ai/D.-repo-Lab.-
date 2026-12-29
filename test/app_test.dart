@@ -133,6 +133,17 @@ void main() {
     expect(off.catalogError, isNotNull);
   });
 
+  test('un catalogo senza italiano si riscarica subito', () async {
+    final dir = Directory.systemTemp.createTempSync('repolab');
+    File('${dir.path}/catalogo.json').writeAsStringSync(
+        jsonEncode({'updated': '2026-12-27T03:00:00Z', 'repos': [item('a/heavy')]}));
+    final f = Fake();
+    final s = await scout(f, dir: dir);
+    await s.start();
+    expect(f.catalogs, 1);
+    expect(names(s), hasLength(3));
+  });
+
   test('se GitHub chiede una pausa, aspetta e riprova da sola', () async {
     final f = Fake(limited: 2);
     final s = await scout(f);

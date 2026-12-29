@@ -5,7 +5,7 @@ Legge testi.json, aggiunge "it" a catalogo.json. Le traduzioni già fatte
 restano in traduzioni.json e non si rifanno.
 Modelli OPUS-MT dell'Università di Helsinki (CC-BY 4.0 / Apache 2.0).
 """
-import hashlib, json, os, re, subprocess, sys, time
+import hashlib, json, os, re, shutil, subprocess, sys, time
 
 DIR, MODELS = sys.argv[1], sys.argv[2]
 EN_IT = "Helsinki-NLP/opus-mt-tc-big-en-it"
@@ -21,11 +21,27 @@ import ctranslate2
 from transformers import AutoTokenizer
 
 
+def local(name):
+    """Scarica il modello e lo salva in safetensors, che si carica sempre."""
+    import torch
+    from huggingface_hub import snapshot_download
+    from safetensors.torch import save_file
+    src = snapshot_download(name, allow_patterns=["*.json", "*.spm", "*.txt", "pytorch_model.bin", "model.safetensors"])
+    if os.path.exists(os.path.join(src, "model.safetensors")):
+        return src
+    dst = os.path.join(MODELS, "src-" + name.split("/")[1])
+    shutil.copytree(src, dst, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.bin"))
+    w = torch.load(os.path.join(src, "pytorch_model.bin"), map_location="cpu", weights_only=True)
+    save_file({k: v.clone().contiguous() for k, v in w.items()},
+              os.path.join(dst, "model.safetensors"), metadata={"format": "pt"})
+    return dst
+
+
 class Model:
     def __init__(self, name):
         out = os.path.join(MODELS, name.split("/")[1])
         if not os.path.exists(os.path.join(out, "model.bin")):
-            subprocess.run(["ct2-transformers-converter", "--model", name, "--output_dir", out,
+            subprocess.run(["ct2-transformers-converter", "--model", local(name), "--output_dir", out,
                             "--quantization", "int8", "--force"], check=True)
         self.tok = AutoTokenizer.from_pretrained(name)
         self.tr = ctranslate2.Translator(out, device="cpu", inter_threads=2,

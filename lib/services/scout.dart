@@ -96,7 +96,11 @@ class Scout extends ChangeNotifier {
       } catch (_) {} // copia rovinata: si riscarica
     }
     final d = catalogDate;
-    if (d == null || clock().difference(d) > catalogMaxAge) await refresh();
+    // Un catalogo salvato dalla v0.2 non ha i testi in italiano.
+    final old = !_catalog.values.any((e) => e.about != null);
+    if (d == null || old || clock().difference(d) > catalogMaxAge) {
+      await refresh();
+    }
   }
 
   Future<void> refresh() async {

@@ -1,0 +1,21 @@
+name: Campione
+on:
+  push:
+    branches: ['prova/campione']
+permissions:
+  contents: write
+jobs:
+  c:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: |
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q "transformers<5" ctranslate2 sentencepiece sacremoses safetensors
+          mkdir -p ~/modelli
+          python tool/translate.py campione ~/modelli > campione/log.txt 2>&1 || true
+          cd campione && git init -q -b campione && git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm c
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" campione

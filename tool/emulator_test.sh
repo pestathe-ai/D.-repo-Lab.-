@@ -10,6 +10,8 @@ trap finish EXIT
 flutter build apk --debug --target-platform android-x64 >build.log 2>&1 || tail -30 build.log
 mkdir -p shots
 adb shell settings put global hide_error_dialogs 1
+# Il launcher dell'emulatore a volte si blocca e copre le schermate.
+adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher >/dev/null 2>&1
 : > x.log
 adb logcat -c
 ( { adb logcat -v raw & tail -n +1 -F x.log; } | grep --line-buffered -o 'SHOT:[a-z0-9-]*' \
