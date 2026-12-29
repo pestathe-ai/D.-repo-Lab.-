@@ -77,7 +77,7 @@ def key(s):
 
 # "skill" e i nomi dei prodotti restano come sono.
 FIXES = [
-    (r"\bun['’]\s?skill\b", "una skill"), (r"\bagent[ei]? skills?\b|\bskills? (degli|dell['’]) ?agent[ei]\b", "skill per agenti"),
+    (r"\bun['’]\s?skill\b", "una skill"), (r"\bagent[ei]?e? skills?\b|\bskills? (degli|dell['’]) ?agent[ei]\b", "skill per agenti"),
     (r"\b([Aa]gent[ei]) di codifica\b", r"\1 di programmazione"),
     (r"\bcoltello svizzero( dell['’]esercito)?\b", "coltellino svizzero"),
     (r"\bskills\b", "skill"), (r"\brepositorio\b", "repository"),
@@ -85,10 +85,11 @@ FIXES = [
 
 
 def fix(src, it):
-    for a, b in FIXES:
-        it = re.sub(a, b, it, flags=re.I)
     if re.search(r"\bskills?\b", src, re.I):
         it = re.sub(r"\b(abilità|competenze|competenza|capacità)\b", "skill", it, flags=re.I)
+    for a, b in FIXES:
+        it = re.sub(a, b, it, flags=re.I)
+    it = re.sub(r"^[-–:,.\s]+", "", it)
     it = re.sub(r"\s+([,.;:!?])", r"\1", it)
     return it[:1].upper() + it[1:]
 
