@@ -5,47 +5,26 @@ Legge testi.json, aggiunge "it" a catalogo.json. Le traduzioni già fatte
 restano in traduzioni.json e non si rifanno.
 Modelli OPUS-MT dell'Università di Helsinki (CC-BY 4.0 / Apache 2.0).
 """
-import hashlib, io, json, os, re, subprocess, sys, time, urllib.request, zipfile
+import hashlib, json, os, re, subprocess, sys, time
 
 DIR, MODELS = sys.argv[1], sys.argv[2]
 EN_IT = "Helsinki-NLP/opus-mt-tc-big-en-it"
-ZH_EN = "Helsinki-NLP/opus-mt-zh-en"
-MUL_EN = "Helsinki-NLP/opus-mt-mul-en"
+MUL_EN = "Helsinki-NLP/opus-mt-tc-bible-big-mul-deu_eng_nld"  # da ogni lingua all'inglese
 VERSION = "1"  # da cambiare per ritradurre tutto
 
-ZH = re.compile(r"[\u4e00-\u9fff]")
-OTHER = re.compile(r"[\u3040-\u30ff\uac00-\ud7af\u0400-\u04ff\u0600-\u06ff\u0e00-\u0e7f\u0900-\u097f]")
+OTHER = re.compile(r"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af\u0400-\u04ff\u0600-\u06ff\u0e00-\u0e7f\u0900-\u097f]")
 EMOJI = re.compile(r"[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D✦✧★☆]+")
 
 import ctranslate2
 from transformers import AutoTokenizer
 
 
-# Per questi due i pesi su Hugging Face sono in un formato che può eseguire
-# codice: si usano gli originali dell'università, che contengono solo numeri.
-ORIGINAL = {
-    ZH_EN: "https://object.pouta.csc.fi/Tatoeba-MT-models/zho-eng/opus-2020-07-17.zip",
-    MUL_EN: "https://object.pouta.csc.fi/Tatoeba-MT-models/mul-eng/opus2m-2020-08-01.zip",
-}
-
-
-def convert(name, out):
-    url = ORIGINAL.get(name)
-    if not url:
-        cmd = ["ct2-transformers-converter", "--model", name]
-    else:
-        src = os.path.join(MODELS, "src-" + name.split("/")[1])
-        with urllib.request.urlopen(url, timeout=300) as r, zipfile.ZipFile(io.BytesIO(r.read())) as z:
-            z.extractall(src)
-        cmd = ["ct2-opus-mt-converter", "--model_dir", src]
-    subprocess.run(cmd + ["--output_dir", out, "--quantization", "int8", "--force"], check=True)
-
-
 class Model:
     def __init__(self, name):
         out = os.path.join(MODELS, name.split("/")[1])
         if not os.path.exists(os.path.join(out, "model.bin")):
-            convert(name, out)
+            subprocess.run(["ct2-transformers-converter", "--model", name, "--output_dir", out,
+                            "--quantization", "int8", "--force"], check=True)
         self.tok = AutoTokenizer.from_pretrained(name)
         self.tr = ctranslate2.Translator(out, device="cpu", inter_threads=2,
                                          intra_threads=max(1, (os.cpu_count() or 2) // 2))
@@ -69,11 +48,7 @@ def model(n):
 
 
 def lang(t):
-    if len(OTHER.findall(t)) >= 3:
-        return "altro"
-    if len(ZH.findall(t)) >= 3:
-        return "zh"
-    return "en"
+    return "altro" if len(OTHER.findall(t)) >= 3 else "en"
 
 
 def sentences(t):
@@ -121,7 +96,7 @@ def main():
         for t in every(x):
             visit(t)
 
-    groups = {"en": [], "zh": [], "altro": []}
+    groups = {"en": [], "altro": []}
     for k, s in need.items():
         if not re.search(r"\w{2}", s):
             cache[k] = s
@@ -130,10 +105,9 @@ def main():
     print("frasi da tradurre:", {g: len(v) for g, v in groups.items()}, flush=True)
 
     pivot = [(k, s, s) for k, s in groups["en"]]
-    for g, m in (("zh", ZH_EN), ("altro", MUL_EN)):
-        if groups[g]:
-            en = model(m).run([s for _, s in groups[g]])
-            pivot += [(k, s, e) for (k, s), e in zip(groups[g], en)]
+    if groups["altro"]:
+        en = model(MUL_EN).run([">>eng<< " + s for _, s in groups["altro"]])
+        pivot += [(k, s, e) for (k, s), e in zip(groups["altro"], en)]
     pivot.sort(key=lambda x: len(x[2]))
     for i in range(0, len(pivot), 2000):
         part = pivot[i:i + 2000]

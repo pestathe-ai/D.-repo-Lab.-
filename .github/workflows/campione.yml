@@ -16,6 +16,6 @@ jobs:
           pip install -q torch --index-url https://download.pytorch.org/whl/cpu
           pip install -q "transformers<5" ctranslate2 sentencepiece sacremoses safetensors
           mkdir -p ~/modelli
-          python probe.py > campione/log.txt 2>&1 || true
+          python tool/translate.py campione ~/modelli > campione/log.txt 2>&1 || true
           cd campione && git init -q -b campione && git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm c
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" campione
