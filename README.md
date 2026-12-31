@@ -2,6 +2,13 @@
 
 App Android che trova su GitHub i progetti più adatti a diventare un'app. Un'app Dom Studio.
 
+## Novità v0.4
+- **Morphe**: le raccolte di patch per [Morphe](https://github.com/MorpheApp) in classifica, con filtro
+  per app, ogni patch spiegata in italiano e il tasto "Aggiungi a Morphe".
+- Non sono mostrate le patch che sbloccano funzioni a pagamento, aggirano licenze o barano nei giochi,
+  né le raccolte copiate da altre. Il filtro usa regole fisse sul testo: può sbagliare.
+- Il punteggio (seguito 40, aggiornamenti 35, numero di patch 25) non misura la sicurezza.
+
 ## Novità v0.3
 - **Tutto in italiano**: descrizioni e spiegazioni di ogni progetto del catalogo.
 - **Cosa fa**: ogni progetto ha una spiegazione presa dal suo README.

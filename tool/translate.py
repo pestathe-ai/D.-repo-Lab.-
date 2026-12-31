@@ -120,6 +120,14 @@ def main():
         for t in every(x):
             visit(t)
 
+    morphe = json.load(open(path("morphe_testi.json"))) if os.path.exists(path("morphe_testi.json")) else None
+    for x in morphe["sources"] if morphe else []:
+        visit(x["about"].get("s", ""))
+        visit(x["about"].get("l", ""))
+        for p in x["p"]:
+            visit(p["n"])
+            visit(p.get("d", ""))
+
     groups = {"en": [], "altro": []}
     for k, s in need.items():
         if not re.search(r"\w{2}", s):
@@ -156,6 +164,16 @@ def main():
             continue
         r["it"] = {k: v for k, v in out.items() if v}
     json.dump(cat, open(path("catalogo.json"), "w"), ensure_ascii=False, separators=(",", ":"))
+    if morphe:
+        for x in morphe["sources"]:
+            x["about"] = {k: it(v) or v for k, v in x["about"].items()}
+            for p in x["p"]:
+                name = it(p["n"])
+                if name and name.lower() != p["n"].lower():
+                    p["i"] = name
+                if p.get("d"):
+                    p["d"] = it(p["d"]) or p["d"]
+        json.dump(morphe, open(path("morphe.json"), "w"), ensure_ascii=False, separators=(",", ":"))
     json.dump({k: v for k, v in cache.items() if k in used}, open(path("traduzioni.json"), "w"),
               ensure_ascii=False, separators=(",", ":"))
     print(f"traduzioni: {len(pivot)} nuove, {len(used)} in tutto, {missing} progetti senza, "

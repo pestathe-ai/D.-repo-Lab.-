@@ -22,22 +22,25 @@ class Store {
     return Store(p, await getApplicationSupportDirectory());
   }
 
-  File get _catalog => File('${_dir.path}/catalogo.json');
-
-  Future<String?> readCatalog() async {
+  Future<String?> readFile(String name) async {
     try {
-      return await _catalog.readAsString();
+      return await File('${_dir.path}/$name').readAsString();
     } catch (_) {
       return null;
     }
   }
 
   /// Scrive a parte e poi rinomina: un'interruzione non rovina la copia buona.
-  Future<void> writeCatalog(String text) async {
-    final tmp = File('${_catalog.path}.tmp');
+  Future<void> writeFile(String name, String text) async {
+    final tmp = File('${_dir.path}/$name.tmp');
     await tmp.writeAsString(text, flush: true);
-    await tmp.rename(_catalog.path);
+    await tmp.rename('${_dir.path}/$name');
   }
+
+  List<String> get morpheFavorites =>
+      _p.getStringList('morphe_preferiti') ?? const [];
+  Future<void> saveMorpheFavorites(Iterable<String> l) =>
+      _p.setStringList('morphe_preferiti', l.toList());
 
   T _read<T>(String key, T empty, T Function(dynamic) parse) {
     final s = _p.getString(key);

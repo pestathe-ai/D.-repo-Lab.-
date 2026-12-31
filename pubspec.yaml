@@ -1,7 +1,7 @@
 name: d_repo_lab
 description: "D. Repo Lab: trova progetti GitHub da trasformare in app."
 publish_to: 'none'
-version: 0.3.0+3
+version: 0.4.0+4
 
 environment:
   sdk: ">=3.12.0 <4.0.0"

@@ -27,17 +27,18 @@ class Github {
   final String? token; // usato solo da tool/build_catalog.dart
   Github([http.Client? c, this.token]) : _client = c ?? http.Client();
 
-  static final catalogUrl = Uri.https('raw.githubusercontent.com',
-      '/pestathe-ai/D.-repo-Lab.-/catalogo/catalogo.json');
+  /// I file preparati ogni giorno, nel ramo "catalogo".
+  static Uri dailyUrl(String name) => Uri.https('raw.githubusercontent.com',
+      '/pestathe-ai/D.-repo-Lab.-/catalogo/$name');
 
   static const _timeout = Duration(seconds: 20);
   static const _names = ['README.md', 'readme.md', 'Readme.md', 'README.rst'];
   static const _maxReadme = 200000;
 
-  Future<String> catalog() async {
+  Future<String> daily(String name) async {
     final http.Response r;
     try {
-      r = await _client.get(catalogUrl).timeout(const Duration(seconds: 60));
+      r = await _client.get(dailyUrl(name)).timeout(const Duration(seconds: 60));
     } catch (_) {
       throw const GithubException(_offline);
     }
@@ -47,9 +48,10 @@ class Github {
     return utf8.decode(r.bodyBytes);
   }
 
-  Future<List<Repo>> search(String query, {int perPage = 60}) async {
+  Future<List<Repo>> search(String query,
+      {int perPage = 60, int page = 1}) async {
     final uri = Uri.https('api.github.com', '/search/repositories',
-        {'q': query, 'sort': 'stars', 'order': 'desc', 'per_page': '$perPage'});
+        {'q': query, 'sort': 'stars', 'order': 'desc', 'per_page': '$perPage', 'page': '$page'});
     final http.Response r;
     try {
       r = await _client.get(uri, headers: {
@@ -89,6 +91,9 @@ class Github {
     }
     return '';
   }
+
+  /// Un file del progetto: vuoto se non esiste, null se la rete non risponde.
+  Future<String?> file(String fullName, String path) => _raw(fullName, path);
 
   Future<String?> _raw(String fullName, String path) async {
     try {

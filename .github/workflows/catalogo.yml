@@ -8,6 +8,7 @@ on:
     branches: [main, 'prova/**']
     paths:
       - tool/build_catalog.dart
+      - tool/build_morphe.dart
       - tool/translate.py
       - lib/core/**
       - lib/services/github.dart
@@ -41,11 +42,11 @@ jobs:
             fi
           done
           flutter pub get
-          if ! dart run tool/build_catalog.dart "$RUNNER_TEMP/cat" 2>&1 | tee x.log; then
+          if ! { dart run tool/build_catalog.dart "$RUNNER_TEMP/cat" && dart run tool/build_morphe.dart "$RUNNER_TEMP/cat"; } 2>&1 | tee x.log; then
             echo "::error title=catalogo::$(tail -20 x.log | sed 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}')"
             exit 1
           fi
-          echo "::notice title=catalogo::$(tail -2 x.log | tr '\n' ' ')"
+          echo "::notice title=catalogo::$(tail -3 x.log | tr '\n' ' ')"
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -70,6 +71,6 @@ jobs:
       - name: Pubblica
         run: |
           cd "$RUNNER_TEMP/cat"
-          git init -q -b catalogo && git add catalogo.json storico.json testi.json traduzioni.json
+          git init -q -b catalogo && git add catalogo.json morphe.json storico.json testi.json traduzioni.json
           git -c user.name=catalogo -c user.email=ci@users.noreply.github.com commit -qm "Catalogo $(date -u +%F)"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" catalogo

@@ -2,6 +2,7 @@
 import 'package:d_repo_lab/core/score.dart';
 import 'package:d_repo_lab/main.dart';
 import 'package:d_repo_lab/services/github.dart';
+import 'package:d_repo_lab/services/patches.dart';
 import 'package:d_repo_lab/services/scout.dart';
 import 'package:d_repo_lab/services/store.dart';
 import 'package:d_repo_lab/services/translator.dart';
@@ -30,10 +31,12 @@ void main() {
     expect(it, isNot(contains('weekly')));
     expect(en.toLowerCase(), contains('recipe'));
 
-    final s = Scout(await Store.open(), Github(), tr);
+    final store = await Store.open(), github = Github();
+    final s = Scout(store, github, tr);
+    final patches = Patches(store, github);
     await s.start();
     expect(s.catalogError, isNull);
-    await t.pumpWidget(RepoLabApp(scout: s));
+    await t.pumpWidget(RepoLabApp(scout: s, patches: patches));
     await shot(t, '1-home');
     await t.tap(find.text('Top 100'));
     await shot(t, '2-top');
@@ -60,5 +63,15 @@ void main() {
     await s.searchText('ricette');
     expect(s.translateError, isNull);
     await shot(t, '5-ricerca');
+    await patches.start();
+    expect(patches.error, isNull);
+    await t.tap(find.text('Morphe'));
+    await shot(t, '6-morphe');
+    patches.toggleApp('YouTube');
+    await shot(t, '7-youtube');
+    await t.tap(find.byType(Card).first);
+    await shot(t, '8-raccolta');
+    await t.drag(find.byType(ListView).last, const Offset(0, -900));
+    await shot(t, '9-patch');
   });
 }

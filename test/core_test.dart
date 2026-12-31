@@ -2,6 +2,7 @@ import 'package:d_repo_lab/core/about.dart';
 import 'package:d_repo_lab/core/catalog.dart';
 import 'package:d_repo_lab/core/growth.dart';
 import 'package:d_repo_lab/core/license.dart';
+import 'package:d_repo_lab/core/morphe.dart';
 import 'package:d_repo_lab/core/prompt.dart';
 import 'package:d_repo_lab/core/readme.dart';
 import 'package:d_repo_lab/core/repo.dart';
@@ -147,6 +148,43 @@ Run the installer and then wait for a very long time until it completes.
     expect(parseSkill('niente', 'a/SKILL.md'), isNull);
     expect(skillPaths(['.claude/skills/a/SKILL.md', 'skills/a/SKILL.md', 'x.md', 'skills/b/SKILL.md']),
         ['skills/a/SKILL.md', 'skills/b/SKILL.md']);
+  });
+
+  test('Morphe: patch a pagamento e trucchi restano fuori', () {
+    for (final (n, d) in [
+      ('Unlock Pro', ''), ('Unlock Platinum', 'x'), ('Bypass PairIP license check', ''),
+      ('Unlimited gems', ''), ('Unlock NetShield', 'Unlocks blocking on free plans.'),
+      ('Remove ads', 'Treats the user as a premium subscriber'), ('Full game unlock', ''),
+    ]) {
+      expect(isUnfairPatch(n, d), isTrue, reason: n);
+    }
+    for (final (n, d) in [
+      ('Hide ads', 'Hides ads in the feed.'), ('Hide Premium tab', 'Hides the Premium tab.'),
+      ('Unlock Rotation', 'Lets the app rotate'), ('Dark theme', ''),
+      ('Disable analytics', 'Turns off tracking.'),
+    ]) {
+      expect(isUnfairPatch(n, d), isFalse, reason: n);
+    }
+  });
+
+  test('Morphe: tutte le forme di patches-list.json', () {
+    final l = parsePatchesList({
+      'patches': [
+        {'name': 'A', 'compatiblePackages': [
+          {'packageName': 'com.a', 'name': 'App A', 'targets': [
+            {'version': '9.9', 'isExperimental': true}, {'version': '9.1', 'isExperimental': false}]}
+        ]},
+        {'name': 'B', 'use': false, 'compatiblePackages': {'com.b': ['1.0', '1.1']}},
+        {'name': 'C', 'compatiblePackages': null},
+        {'name': 'D', 'compatiblePackages': ['com.d']},
+        {'description': 'senza nome'},
+      ]
+    });
+    expect([for (final p in l) p.version], ['9.1', '1.1', '', '']);
+    expect(l[0].apps, {'com.a': 'App A'});
+    expect(l[1].on, isFalse);
+    expect(l[2].apps, isEmpty);
+    expect(l[3].apps.keys, ['com.d']);
   });
 
   test('riconosce le skill', () {

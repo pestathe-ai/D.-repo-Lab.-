@@ -89,7 +89,7 @@ class Scout extends ChangeNotifier {
 
   /// Mostra subito la copia sul telefono, poi la aggiorna se è vecchia.
   Future<void> start() async {
-    final local = await store.readCatalog();
+    final local = await store.readFile('catalogo.json');
     if (local != null) {
       try {
         _use(await compute(Catalog.parse, local));
@@ -109,10 +109,10 @@ class Scout extends ChangeNotifier {
     catalogError = null;
     _changed();
     try {
-      final t = await github.catalog();
+      final t = await github.daily('catalogo.json');
       final c = await compute(Catalog.parse, t);
       _use(c);
-      await store.writeCatalog(t);
+      await store.writeFile('catalogo.json', t);
     } on GithubException catch (e) {
       catalogError = e.message;
     } catch (_) {

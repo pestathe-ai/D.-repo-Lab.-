@@ -2,14 +2,17 @@ import 'package:flutter/material.dart';
 
 import '../core/license.dart';
 import '../core/search_plan.dart';
+import '../services/patches.dart';
 import '../services/scout.dart';
 import 'detail.dart';
+import 'morphe.dart';
 import 'repo_card.dart';
 import 'theme.dart';
 
 class HomePage extends StatefulWidget {
   final Scout scout;
-  const HomePage({super.key, required this.scout});
+  final Patches patches;
+  const HomePage({super.key, required this.scout, required this.patches});
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -298,13 +301,27 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _favoritesTab() {
-    final l = s.favorites;
+    final l = s.favorites, m = widget.patches.favorites;
     return ListView(
       padding: const EdgeInsets.only(top: 8),
       children: [
-        if (l.isEmpty)
+        if (l.isEmpty && m.isEmpty)
           _message(Icons.favorite_border, 'Nessun preferito',
-              'Tocca il cuore su un progetto per ritrovarlo qui.'),
+              'Tocca il cuore su un progetto o su una raccolta di patch per ritrovarli qui.'),
+        if (m.isNotEmpty) ...[
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 4, 16, 10),
+            child: Text('Patch per Morphe',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+          ),
+          for (final x in m) SourceCard(patches: widget.patches, x: x),
+          if (l.isNotEmpty)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 12, 16, 10),
+              child: Text('Progetti',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            ),
+        ],
         for (final x in l) _card(x),
         _signature,
       ],
@@ -313,23 +330,38 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: s,
+        listenable: Listenable.merge([s, widget.patches]),
         builder: (_, __) => Scaffold(
-          appBar: AppBar(title: Text(const ['D. Repo Lab', 'Top 100', 'Preferiti'][_tab])),
+          appBar: AppBar(
+              title: Text(const [
+            'D. Repo Lab',
+            'Top 100',
+            'Patch per Morphe',
+            'Preferiti'
+          ][_tab])),
           body: switch (_tab) {
             0 => _searchTab(),
             1 => _topTab(),
+            2 => MorpheTab(patches: widget.patches, signature: _signature),
             _ => _favoritesTab(),
           },
           bottomNavigationBar: NavigationBar(
             selectedIndex: _tab,
-            onDestinationSelected: (i) => setState(() => _tab = i),
+            onDestinationSelected: (i) {
+              // I preferiti di Morphe hanno bisogno dell'elenco.
+              if (i == 3 && widget.patches.hasFavorites) widget.patches.start();
+              setState(() => _tab = i);
+            },
             destinations: const [
               NavigationDestination(icon: Icon(Icons.search), label: 'Cerca'),
               NavigationDestination(
                   icon: Icon(Icons.emoji_events_outlined),
                   selectedIcon: Icon(Icons.emoji_events),
                   label: 'Top 100'),
+              NavigationDestination(
+                  icon: Icon(Icons.extension_outlined),
+                  selectedIcon: Icon(Icons.extension),
+                  label: 'Morphe'),
               NavigationDestination(
                   icon: Icon(Icons.favorite_border),
                   selectedIcon: Icon(Icons.favorite),

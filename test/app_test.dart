@@ -5,6 +5,7 @@ import 'package:d_repo_lab/core/repo.dart';
 import 'package:d_repo_lab/core/search_plan.dart';
 import 'package:d_repo_lab/main.dart';
 import 'package:d_repo_lab/services/github.dart';
+import 'package:d_repo_lab/services/patches.dart';
 import 'package:d_repo_lab/services/scout.dart';
 import 'package:d_repo_lab/services/store.dart';
 import 'package:d_repo_lab/services/translator.dart';
@@ -43,6 +44,28 @@ final catalog = jsonEncode({
   ],
 });
 
+final morphe = jsonEncode({
+  'updated': '2026-12-27T03:00:00Z',
+  'apps': ['YouTube', 'Gboard'],
+  'sources': [
+    {
+      'repo': item('MorpheApp/morphe-patches', license: 'GPL-3.0', stars: 5000),
+      'about': {'s': 'Patch ufficiali', 'l': 'Spiegazione della raccolta.'},
+      'v': '2.8.0',
+      'h': 2,
+      'p': [
+        {'n': 'Hide ads', 'i': 'Nascondi gli annunci', 'd': 'Toglie gli annunci.', 'a': [0], 'v': '20.1', 'o': 1},
+        {'n': 'Dark theme', 'i': 'Tema scuro', 'a': [0]},
+      ],
+    },
+    {
+      'repo': item('x/tastiera', stars: 50),
+      'about': {'s': 'Patch per la tastiera'},
+      'p': [{'n': 'Key shape', 'i': 'Forma dei tasti', 'a': [1], 'o': 1}],
+    },
+  ],
+});
+
 /// Finto GitHub che conta le ricerche; [limited] risposte 403 all'inizio.
 class Fake implements Translator {
   bool noModel = false;
@@ -61,10 +84,11 @@ class Fake implements Translator {
 
   late final client = MockClient((r) async {
     if (offline) throw const SocketException('giù');
-    if (r.url == Github.catalogUrl) {
+    if (r.url == Github.dailyUrl("catalogo.json")) {
       catalogs++;
       return http.Response(catalog, 200);
     }
+    if (r.url == Github.dailyUrl('morphe.json')) return http.Response(morphe, 200);
     if (r.url.host == 'api.github.com') {
       if (r.url.path.contains('/git/trees/')) {
         return http.Response(jsonEncode({'tree': [{'path': 'skills/pdf/SKILL.md'}]}), 200);
@@ -87,6 +111,9 @@ Future<Scout> scout(Fake f, {Directory? dir}) async {
   return Scout(Store(await SharedPreferences.getInstance(), d), Github(f.client), f,
       clock: () => now);
 }
+
+Patches patchesOf(Scout s, {Fake? net}) => Patches(s.store,
+    net == null ? s.github : Github(net.client), clock: () => now);
 
 Category cat(String id) => categories.firstWhere((c) => c.id == id);
 List<String> names(Scout s) => [for (final x in s.results) x.repo.name];
@@ -210,6 +237,31 @@ void main() {
     expect(names(s), ['chef']);
   });
 
+  test('Morphe: filtri, ricerca, preferiti e copia sul telefono', () async {
+    final s = await scout(Fake());
+    final p = patchesOf(s);
+    await p.start();
+    List<String> found() => [for (final x in p.results) x.source.repo.name];
+    expect(found(), ['morphe-patches', 'tastiera']);
+    expect(p.apps.keys, containsAll(['YouTube', 'Gboard']));
+    p.toggleApp('Gboard');
+    expect(found(), ['tastiera']);
+    p.toggleApp('Gboard');
+    expect(found(), hasLength(2));
+    p.search('annunci');
+    expect(p.results.single.matches, 1);
+    p.search('youtube');
+    expect(p.results.single.matches, 2);
+    p.clear();
+    await p.toggleFavorite(p.results.last.source.repo);
+    final off = patchesOf(s, net: Fake(offline: true));
+    await off.start();
+    await off.refresh();
+    expect(off.favorites.single.source.repo.name, 'tastiera');
+    expect(off.error, isNotNull);
+    expect(off.results, hasLength(2));
+  });
+
   for (final scale in [1.0, 1.6]) {
     testWidgets('giro completo dell\'app, testo x$scale', (t) async {
       t.view.physicalSize = const Size(360 * 3, 740 * 3);
@@ -222,7 +274,7 @@ void main() {
         await s.start();
         return s;
       }))!;
-      await t.pumpWidget(RepoLabApp(scout: s));
+      await t.pumpWidget(RepoLabApp(scout: s, patches: patchesOf(s)));
       expect(find.text('3 progetti'), findsOneWidget);
       await t.tap(find.text('Produttività'));
       await t.pumpAndSettle();
@@ -252,6 +304,21 @@ void main() {
       await t.tap(find.text('Top 100'));
       await t.pumpAndSettle();
       expect(find.text('1. light'), findsOneWidget);
+      await t.runAsync(() async {
+        await t.tap(find.text('Morphe'));
+        await t.pump();
+        await Future<void>.delayed(const Duration(seconds: 1));
+      });
+      await t.pumpAndSettle();
+      expect(find.text('2 raccolte'), findsOneWidget);
+      await t.tap(find.text('morphe-patches'));
+      await t.pumpAndSettle();
+      expect(find.text('Aggiungi a Morphe'), findsOneWidget);
+      await t.scrollUntilVisible(find.text('Nascondi gli annunci'), 200);
+      await t.scrollUntilVisible(find.text('Copia per Claude'), 200);
+      expect(t.takeException(), isNull);
+      await t.tap(find.byTooltip('Indietro'));
+      await t.pumpAndSettle();
       await t.tap(find.text('Preferiti'));
       await t.pumpAndSettle();
       expect(find.text('light'), findsOneWidget);
