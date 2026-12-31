@@ -94,6 +94,30 @@ def fix(src, it):
     return it[:1].upper() + it[1:]
 
 
+# Nomi di patch molto comuni che il modello traduce male.
+NAMES = {
+    "block tracking": "Blocca il tracciamento", "block telemetry": "Blocca la telemetria",
+    "disable tracking": "Disattiva il tracciamento", "disable telemetry": "Disattiva la telemetria",
+    "disable analytics": "Disattiva le analisi", "disable trackers": "Disattiva i tracciatori",
+    "spoof signature": "Simula la firma originale", "spoof client": "Simula un altro client",
+    "sanitize sharing links": "Pulisci i link condivisi", "clone app": "Duplica l'app",
+    "disable nags": "Disattiva gli avvisi insistenti", "amoled dark theme": "Tema scuro AMOLED",
+    "morphe settings": "Impostazioni di Morphe", "downloads": "Download",
+    "hide rating prompts": "Nascondi le richieste di valutazione",
+    "gmscore support": "Accesso Google senza root (GmsCore)", "allow screenshots": "Consenti gli screenshot",
+}
+VERBS = {"Nascondere": "Nascondi", "Disattivare": "Disattiva", "Disabilitare": "Disattiva", "Disabilita": "Disattiva",
+         "Rimuovere": "Rimuovi", "Abilitare": "Abilita", "Bloccare": "Blocca", "Mostrare": "Mostra",
+         "Aggiungere": "Aggiungi", "Bypassare": "Aggira", "Bypassa": "Aggira", "Mantenere": "Mantieni"}
+
+
+def patch_name(src, name):
+    if src.lower() in NAMES:
+        return NAMES[src.lower()]
+    first, _, rest = name.partition(" ")
+    return f"{VERBS.get(first, first)} {rest}".strip()
+
+
 def main():
     start = time.time()
     path = lambda n: os.path.join(DIR, n)
@@ -168,7 +192,7 @@ def main():
         for x in morphe["sources"]:
             x["about"] = {k: it(v) or v for k, v in x["about"].items()}
             for p in x["p"]:
-                name = it(p["n"])
+                name = patch_name(p["n"], it(p["n"]))
                 if name and name.lower() != p["n"].lower():
                     p["i"] = name
                 if p.get("d"):
